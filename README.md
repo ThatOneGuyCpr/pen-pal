@@ -35,7 +35,7 @@ Or put `PenPal.exe` inside the old folder, next to its `data` folder. Pen Pal us
 
 ## Finding journals
 
-**Find journals** has a directory of 93 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
+**Find journals** has a directory of 173 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
 
 The directory updates itself: Pen Pal checks GitHub for a newer list once a day, or when you press **Check for new journals**. Your own journals are never changed without asking; when the directory has newer details for one, Find journals shows yours and theirs side by side.
 
