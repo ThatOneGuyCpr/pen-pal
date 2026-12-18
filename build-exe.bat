@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
-title Build PenPal.exe
-echo This builds PenPal.exe into this folder. It needs Python on this computer once.
-echo (You usually do not need this: each release on GitHub already has PenPal.exe.)
+title Build Pen Pal
+echo This builds Pen Pal (PenPal.exe and its _internal folder) into this folder. It needs Python on this computer once.
+echo (You usually do not need this: each release on GitHub has PenPal-windows.zip.)
 echo.
 
 set PY=
@@ -16,7 +16,10 @@ if "%PY%"=="" goto :nopython
 
 %PY% -m pip install --user --upgrade pywebview pyinstaller
 if errorlevel 1 goto :fail
-%PY% -m PyInstaller --noconfirm --onefile --windowed --name PenPal --icon "%CD%\assets\penpal.ico" --add-data "%CD%\public;public" --distpath . --workpath build --specpath build penpal.py
+%PY% -m PyInstaller --noconfirm --onedir --windowed --name PenPal --icon "%CD%\assets\penpal.ico" --add-data "%CD%\public;public" --distpath build\dist --workpath build --specpath build penpal.py
+if errorlevel 1 goto :fail
+if exist _internal rmdir /s /q _internal
+xcopy /e /i /y /q "build\dist\PenPal" "." >nul
 if errorlevel 1 goto :fail
 if exist build rmdir /s /q build
 
@@ -25,7 +28,7 @@ type check.txt
 del check.txt
 
 echo.
-echo Done. PenPal.exe is in this folder. Because there is a data folder next to it, it uses that folder for your data.
+echo Done. PenPal.exe and its _internal folder are in this folder; keep them together. Because there is a data folder next to it, it uses that folder for your data.
 echo If Windows SmartScreen warns about it, choose More info, then Run anyway. That is normal for a program you built yourself.
 pause
 exit /b 0

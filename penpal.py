@@ -14,6 +14,9 @@ Usage:
                                 (what the daily Task Scheduler task runs while Pen Pal is closed)
   python penpal.py --remind-check FILE
                                 self-test of reminders (used by the build)
+  PenPal.exe --finish-update DIR --wait-pid PID
+                                (run by the updater from the _update folder) wait for the old copy to
+                                close, swap this version into DIR, start it, exit
   python penpal.py --smoke FILE [--title-bar windows]
                                 open the real window against a throwaway data folder, drive the
                                 title bar controls and a close during a save, write FILE, exit
@@ -671,6 +674,30 @@ def run_smoke(out_path, title_bar):
     finish(0 if ok[0] else 1)
 
 
+def run_finish_update(target_dir, pid):
+    """Second half of an update, run by the new copy from the _update folder (see updater.py).
+    PENPAL_AFTER_UPDATE_ARGS (a JSON list) is only for the build's own test of this."""
+    setup_logging(server.MACHINE_DIR, "pen-pal-update-log.txt")
+    LOG.info("finishing the update to %s into %s", server.APP_VERSION, target_dir)
+    if not updater.wait_for_exit(pid, 120):
+        LOG.warning("the old copy (pid %s) has not closed; trying anyway", pid)
+    try:
+        extra = json.loads(os.environ.get("PENPAL_AFTER_UPDATE_ARGS") or "[]")
+    except ValueError:
+        extra = []
+    try:
+        exe = updater.finish_update(updater.app_dir_of(sys.executable), target_dir)
+    except Exception:  # noqa: BLE001
+        LOG.exception("could not swap the update in; the old version was put back")
+        old = os.path.join(target_dir, updater.EXE_NAME)
+        if os.path.exists(old):
+            updater.relaunch(old, extra)  # reopen the version that was there, so Pen Pal still opens
+        return 1
+    LOG.info("update installed; starting %s", exe)
+    updater.relaunch(exe, extra)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Pen Pal")
     ap.add_argument("--browser", action="store_true", help="open in the web browser instead of a window")
@@ -679,7 +706,12 @@ def main():
     ap.add_argument("--remind", action="store_true", help="show any reading-period reminders that are due, then exit")
     ap.add_argument("--remind-check", metavar="FILE", help="self-test of reminders, write the result to FILE")
     ap.add_argument("--title-bar", choices=server.TITLE_BARS, default="custom", help="with --smoke: which title bar to test")
+    ap.add_argument("--finish-update", metavar="DIR", help=argparse.SUPPRESS)
+    ap.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args()
+
+    if args.finish_update:
+        exit_now(run_finish_update(args.finish_update, args.wait_pid))
 
     if args.check:
         sys.exit(run_check(args.check))

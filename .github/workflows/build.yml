@@ -33,13 +33,15 @@ jobs:
       - name: Install build tools
         run: python -m pip install --upgrade "pywebview>=5" pyinstaller
 
-      - name: Build PenPal.exe
-        run: python -m PyInstaller --noconfirm --onefile --windowed --name PenPal --icon assets/penpal.ico --add-data "public;public" penpal.py
+      # A folder build (PenPal.exe plus _internal), not --onefile: a single-file exe unpacks itself into a
+      # temp folder every time it starts, which antivirus programs often flag as a Trojan.
+      - name: Build the Pen Pal folder
+        run: python -m PyInstaller --noconfirm --onedir --windowed --name PenPal --icon assets/penpal.ico --add-data "public;public" penpal.py
 
       - name: Self-check the built exe
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\PenPal.exe -ArgumentList '--check', "$pwd\check.txt" -Wait -PassThru
+          $p = Start-Process -FilePath dist\PenPal\PenPal.exe -ArgumentList '--check', "$pwd\check.txt" -Wait -PassThru
           Get-Content check.txt
           if ($p.ExitCode -ne 0) { exit 1 }
 
@@ -48,7 +50,7 @@ jobs:
         run: |
           foreach ($bar in 'custom', 'windows') {
             $out = "$pwd\smoke-$bar.txt"
-            $p = Start-Process -FilePath dist\PenPal.exe -ArgumentList '--smoke', $out, '--title-bar', $bar -PassThru
+            $p = Start-Process -FilePath dist\PenPal\PenPal.exe -ArgumentList '--smoke', $out, '--title-bar', $bar -PassThru
             if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Host "$bar title bar: the window hung"; exit 1 }
             Write-Host "---- $bar title bar"
             if (Test-Path $out) { Get-Content $out } else { Write-Host "no result file: the app crashed" }
@@ -76,15 +78,54 @@ jobs:
         shell: pwsh
         run: |
           $out = "$pwd\remind-check.txt"
-          $p = Start-Process -FilePath dist\PenPal.exe -ArgumentList '--remind-check', $out -PassThru
+          $p = Start-Process -FilePath dist\PenPal\PenPal.exe -ArgumentList '--remind-check', $out -PassThru
           if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force; Write-Host "the reminder check hung"; exit 1 }
           if (Test-Path $out) { Get-Content $out } else { Write-Host "no result file: the app crashed" }
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      - name: Zip the folder for the release
+        shell: pwsh
+        run: |
+          Copy-Item dist\PenPal "dist\Pen Pal" -Recurse
+          Compress-Archive -Path "dist\Pen Pal" -DestinationPath dist\PenPal-windows.zip
+          Get-Item dist\PenPal-windows.zip | Select-Object Name, Length
+
+      - name: Update end to end (the new copy swaps itself into a running install)
+        shell: pwsh
+        run: |
+          $inst = "$pwd\inst"
+          Copy-Item dist\PenPal $inst -Recurse
+          New-Item -ItemType Directory -Force "$inst\data" | Out-Null
+          Set-Content "$inst\data\keep.txt" "mine"
+          Set-Content "$inst\_internal\old-only.txt" "old"
+          Copy-Item dist\PenPal-windows.zip "$inst\PenPal-update.zip"
+          $staged = python -c "import updater; print(updater.stage_update(r'$inst\PenPal.exe', r'$inst\PenPal-update.zip'))"
+          Write-Host "staged: $staged"
+          if (-not $staged -or -not (Test-Path $staged)) { exit 1 }
+          $old = Start-Process -FilePath "$inst\PenPal.exe" -ArgumentList '--check', "$pwd\old-check.txt" -PassThru
+          $env:PENPAL_AFTER_UPDATE_ARGS = ConvertTo-Json -Compress @('--check', "$pwd\after-update.txt")
+          $fin = Start-Process -FilePath $staged -ArgumentList '--finish-update', "`"$inst`"", '--wait-pid', $old.Id -PassThru
+          if (-not $fin.WaitForExit(240000)) { Stop-Process -Id $fin.Id -Force; Write-Host "finishing the update hung"; exit 1 }
+          $log = "$env:APPDATA\Pen Pal\data\pen-pal-update-log.txt"
+          if (Test-Path $log) { Get-Content $log }
+          if ($fin.ExitCode -ne 0) { Write-Host "finish-update failed ($($fin.ExitCode))"; exit 1 }
+          for ($i = 0; $i -lt 120 -and -not (Test-Path after-update.txt); $i++) { Start-Sleep 1 }
+          Start-Sleep 2
+          if (-not (Test-Path after-update.txt)) { Write-Host "the updated copy never ran"; exit 1 }
+          Get-Content after-update.txt
+          $fail = @()
+          if (Select-String -Path after-update.txt -Pattern '^FAIL' -Quiet) { $fail += "the updated copy failed its self-check" }
+          if (Test-Path "$inst\_internal\old-only.txt") { $fail += "old _internal files were left in place" }
+          if (-not (Test-Path "$inst\_internal.old\old-only.txt")) { $fail += "the old _internal was not set aside" }
+          if (-not (Test-Path "$inst\PenPal.old.exe")) { $fail += "the old PenPal.exe was not set aside" }
+          if ((Get-Content "$inst\data\keep.txt") -ne "mine") { $fail += "the data folder changed" }
+          if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" }; exit 1 }
+          Write-Host "ok   update swapped in, data untouched, new copy runs"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: PenPal-exe
-          path: dist/PenPal.exe
+          name: PenPal-windows
+          path: dist/PenPal-windows.zip
 
       - name: Publish a release when the version changes
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -96,4 +137,4 @@ jobs:
           $tag = "v$v"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag already exists; nothing to publish."; exit 0 }
-          gh release create $tag dist\PenPal.exe --target $env:GITHUB_SHA --title "Pen Pal $tag" --notes-file RELEASE_NOTES.md
+          gh release create $tag dist\PenPal-windows.zip --target $env:GITHUB_SHA --title "Pen Pal $tag" --notes-file RELEASE_NOTES.md

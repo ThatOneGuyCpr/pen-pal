@@ -9,12 +9,25 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
+import io
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import server  # noqa: E402
 import updater  # noqa: E402
 
-GOOD = b"MZ" + b"pen pal build " * 5000
+def make_zip(top="Pen Pal/", exe=b"MZ new program", extra=None):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(top + "PenPal.exe", exe)
+        z.writestr(top + "_internal/python312.dll", b"new dll")
+        z.writestr(top + "_internal/public/index.html", b"<html>new</html>")
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+GOOD = make_zip()
 STATE = {"release": None, "files": {}}
 
 
@@ -37,11 +50,11 @@ class FakeGitHub(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def release(version, data=GOOD, size=None, digest=None, url_path="/download/v/PenPal.exe", base=None):
+def release(version, data=GOOD, size=None, digest=None, url_path="/download/v/PenPal-windows.zip", base=None):
     STATE["files"][url_path] = data
     return {
         "tag_name": "v" + version, "body": "What changed", "html_url": "https://github.com/x/releases/tag/v" + version,
-        "assets": [{"name": "PenPal.exe", "size": len(data) if size is None else size,
+        "assets": [{"name": "PenPal-windows.zip", "size": len(data) if size is None else size,
                     "digest": "sha256:" + (digest or hashlib.sha256(data).hexdigest()),
                     "browser_download_url": (base or BASE) + url_path}],
     }
@@ -109,7 +122,7 @@ class UpdaterTests(unittest.TestCase):
     def download(self, rel):
         STATE["release"] = rel
         asset = updater.fetch_latest()["asset"]
-        dest = os.path.join(self.tmp.name, "PenPal.new.exe")
+        dest = os.path.join(self.tmp.name, "PenPal-update.zip")
         d = updater.Downloader()
         self.assertTrue(d.start(asset, "2.2.0", dest))
         return self.wait(d), dest
@@ -124,10 +137,10 @@ class UpdaterTests(unittest.TestCase):
 
     def test_bad_downloads_are_thrown_away(self):
         cases = [
-            (lambda: release("2.2.0", digest="0" * 64, url_path="/download/a/PenPal.exe"), "fingerprint"),
-            (lambda: release("2.2.0", size=10, url_path="/download/b/PenPal.exe"), "incomplete"),
-            (lambda: release("2.2.0", data=b"<html>not an exe</html>", url_path="/download/c/PenPal.exe"), "not a Windows program"),
-            (lambda: release("2.2.0", base="http://evil.example", url_path="/download/d/PenPal.exe"), "own releases"),
+            (lambda: release("2.2.0", digest="0" * 64, url_path="/download/a/PenPal-windows.zip"), "fingerprint"),
+            (lambda: release("2.2.0", size=10, url_path="/download/b/PenPal-windows.zip"), "incomplete"),
+            (lambda: release("2.2.0", data=b"<html>not a zip</html>", url_path="/download/c/PenPal-windows.zip"), "not a Pen Pal package"),
+            (lambda: release("2.2.0", base="http://evil.example", url_path="/download/d/PenPal-windows.zip"), "own releases"),
         ]
         for make, words in cases:
             st, dest = self.download(make())
@@ -136,30 +149,88 @@ class UpdaterTests(unittest.TestCase):
             self.assertFalse(os.path.exists(dest))
             self.assertFalse(os.path.exists(dest + ".part"))
 
-    def test_swap_and_cleanup(self):
-        exe = os.path.join(self.tmp.name, "PenPal.exe")
-        p = updater.paths_for(exe)
-        self.assertEqual(p["new"], os.path.join(self.tmp.name, "PenPal.new.exe"))
-        with open(exe, "wb") as f:
-            f.write(b"MZ old")
-        with open(p["new"], "wb") as f:
-            f.write(b"MZ new")
-        updater.apply_update(exe, p["new"])
-        with open(exe, "rb") as f:
-            self.assertEqual(f.read(), b"MZ new")
-        with open(p["old"], "rb") as f:
-            self.assertEqual(f.read(), b"MZ old")
-        self.assertTrue(updater.cleanup_old(exe, tries=1))
-        self.assertFalse(os.path.exists(p["old"]))
+    def install(self):
+        """An installed Pen Pal (the old version), with a data folder beside it."""
+        d = os.path.join(self.tmp.name, "Pen Pal")
+        os.makedirs(os.path.join(d, "_internal", "public"))
+        os.makedirs(os.path.join(d, "data"))
+        for rel, data in (("PenPal.exe", b"MZ old program"), ("_internal/python312.dll", b"old dll"),
+                          ("_internal/old-only.pyd", b"gone after update"), ("data/tracker.json", b'{"mine": true}')):
+            with open(os.path.join(d, *rel.split("/")), "wb") as f:
+                f.write(data)
+        return d
 
-    def test_swap_rolls_back_when_the_new_file_is_missing(self):
-        exe = os.path.join(self.tmp.name, "PenPal.exe")
-        with open(exe, "wb") as f:
-            f.write(b"MZ old")
+    def read(self, *parts):
+        with open(os.path.join(*parts), "rb") as f:
+            return f.read()
+
+    def stage(self, d, data):
+        zp = updater.paths_for(os.path.join(d, "PenPal.exe"))["new"]
+        with open(zp, "wb") as f:
+            f.write(data)
+        return updater.stage_update(os.path.join(d, "PenPal.exe"), zp), zp
+
+    def test_stage_finish_and_cleanup(self):
+        d = self.install()
+        staged, zp = self.stage(d, GOOD)
+        self.assertEqual(staged, os.path.join(d, "_update", "PenPal.exe"))
+        self.assertFalse(os.path.exists(zp))  # the download is gone once unpacked
+        self.assertEqual(self.read(d, "_update", "_internal", "public", "index.html"), b"<html>new</html>")
+        exe = updater.finish_update(os.path.dirname(staged), d, tries=1, wait=0)
+        self.assertEqual(exe, os.path.join(d, "PenPal.exe"))
+        self.assertEqual(self.read(d, "PenPal.exe"), b"MZ new program")
+        self.assertEqual(self.read(d, "_internal", "python312.dll"), b"new dll")
+        self.assertFalse(os.path.exists(os.path.join(d, "_internal", "old-only.pyd")))  # no stale files mixed in
+        self.assertEqual(self.read(d, "PenPal.old.exe"), b"MZ old program")
+        self.assertEqual(self.read(d, "data", "tracker.json"), b'{"mine": true}')  # data untouched
+        self.assertTrue(updater.cleanup_old(exe, tries=1))
+        for gone in ("PenPal.old.exe", "_internal.old", "_update"):
+            self.assertFalse(os.path.exists(os.path.join(d, gone)), gone)
+        self.assertEqual(self.read(d, "data", "tracker.json"), b'{"mine": true}')
+
+    def test_zip_without_a_top_folder(self):
+        d = self.install()
+        staged, _ = self.stage(d, make_zip(top=""))
+        self.assertEqual(self.read(staged), b"MZ new program")
+
+    def test_bad_packages_are_refused(self):
+        cases = [
+            (make_zip(extra={"../evil.txt": b"x"}), "unsafe"),
+            (make_zip(exe=b"not a program"), "not a Windows program"),
+            (make_zip(top="a/b/"), "does not hold Pen Pal"),
+        ]
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("PenPal.exe", b"MZ alone")
+        cases.append((buf.getvalue(), "_internal"))
+        for data, words in cases:
+            d = self.install()
+            with self.assertRaises(ValueError) as cm:
+                self.stage(d, data)
+            self.assertIn(words, str(cm.exception))
+            self.assertEqual(self.read(d, "PenPal.exe"), b"MZ old program")
+            import shutil
+            shutil.rmtree(d)
+
+    def test_finish_puts_everything_back_when_it_fails(self):
+        d = self.install()
+        broken = os.path.join(self.tmp.name, "broken-stage")
+        os.makedirs(broken)  # no _internal, no PenPal.exe: the copy fails part way
         with self.assertRaises(OSError):
-            updater.apply_update(exe, os.path.join(self.tmp.name, "nothing.exe"))
-        with open(exe, "rb") as f:
-            self.assertEqual(f.read(), b"MZ old")
+            updater.finish_update(broken, d, tries=1, wait=0)
+        self.assertEqual(self.read(d, "PenPal.exe"), b"MZ old program")
+        self.assertEqual(self.read(d, "_internal", "old-only.pyd"), b"gone after update")
+        self.assertFalse(os.path.exists(os.path.join(d, "PenPal.old.exe")))
+        self.assertFalse(os.path.exists(os.path.join(d, "_internal.old")))
+
+    def test_wait_for_exit(self):
+        import subprocess
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+        threading.Thread(target=p.wait, daemon=True).start()  # reap it, as Windows would on exit
+        t = time.time()
+        self.assertTrue(updater.wait_for_exit(p.pid, 10))
+        self.assertLess(time.time() - t, 8)
+        self.assertTrue(updater.wait_for_exit(0))
 
     def test_relaunch_starts_a_detached_process(self):
         out = os.path.join(self.tmp.name, "ran.txt")

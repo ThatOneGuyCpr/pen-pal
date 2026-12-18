@@ -1,3 +1,10 @@
+Pen Pal 2.6.0
+
+- Pen Pal now comes as a folder (PenPal-windows.zip) instead of a single PenPal.exe. The single-file version unpacked itself every time it started, and Windows Defender sometimes mistook that for a Trojan and removed it. Extract the zip, keep PenPal.exe and its _internal folder together, and run PenPal.exe.
+- Updates install the folder version: Pen Pal downloads the zip, checks its size and fingerprint, unpacks it, closes, swaps itself in and reopens. If anything fails, the old version is put back. Your data is never touched.
+- Coming from 2.5.0 or earlier: download PenPal-windows.zip from this page once. After that, updates install themselves again.
+- The journal directory has 231 journals (it also updates on its own, without a new version).
+
 Pen Pal 2.5.0
 
 - A bigger directory: 93 poetry journals, each checked against its own guidelines or submission page, with the date it was checked. New: pay per poem, print or online, and what a journal says it especially wants (Black writers, writers of color, Latinx, Asian American, Indigenous, LGBTQ+, women, emerging writers, the South, Florida, narrative, experimental, formal verse, translation, nature, speculative).

@@ -14,9 +14,11 @@ The **Desk** shows what needs you: poems to withdraw because they were taken els
 
 ## Install
 
-1. Download **PenPal.exe** from the latest release on GitHub.
-2. Put it anywhere (your Desktop, or a folder in Documents) and double-click it.
-3. Windows may show a blue SmartScreen box the first time, because the app isn't signed. Click **More info**, then **Run anyway**.
+1. Download **PenPal-windows.zip** from the latest release on GitHub.
+2. Right-click it, choose **Extract All**, and put the **Pen Pal** folder anywhere you can write to (your Desktop, or Documents). Keep `PenPal.exe` and the `_internal` folder next to it together.
+3. Double-click `PenPal.exe`. Windows may show a blue SmartScreen box the first time, because the app isn't signed. Click **More info**, then **Run anyway**.
+
+Since 2.6 Pen Pal comes as a folder instead of a single `PenPal.exe`. A single-file program has to unpack itself every time it starts, and Windows Defender sometimes mistook that for a Trojan and removed it. The folder build doesn't do that. If Defender ever does remove it, Windows Security, Virus & threat protection, Protection history has a Restore button, and your data is kept separately either way.
 
 It needs Windows 10 or 11 (they include the Edge WebView2 engine the window uses). Nothing is sent anywhere: Pen Pal only answers to your own computer.
 
@@ -24,7 +26,7 @@ It needs Windows 10 or 11 (they include the Edge WebView2 engine the window uses
 
 Open Pen Pal, go to **Export and backup**, choose **Restore from a backup file**, and pick `data\tracker.json` from your old Poetry Tracker folder. Everything comes across, and the new parts (rights, budget) start empty.
 
-Or put `PenPal.exe` inside the old folder, next to its `data` folder. Pen Pal uses a `data` folder that sits beside it.
+Or put `PenPal.exe` and its `_internal` folder inside the old folder, next to its `data` folder. Pen Pal uses a `data` folder that sits beside it.
 
 ## Where your data lives
 
@@ -98,7 +100,9 @@ The last item in the sidebar. It has:
 
 ## Updates
 
-Settings has **Check for updates**, and Pen Pal also checks on its own when it opens (turn that off in Settings). When a new version is out, the Desk says so. **Download and install** fetches the new `PenPal.exe` from this project's GitHub releases. It checks that the file is the published size and matches the sha256 fingerprint GitHub lists for it. Then **Restart and update** swaps it in and reopens Pen Pal. Your data isn't touched. Only the program file changes.
+Settings has **Check for updates**, and Pen Pal also checks on its own when it opens (turn that off in Settings). When a new version is out, the Desk says so. **Download and install** fetches the new `PenPal-windows.zip` from this project's GitHub releases. It checks that the file is the published size and matches the sha256 fingerprint GitHub lists for it. Then **Restart and update** unpacks it, closes Pen Pal, swaps the new `PenPal.exe` and `_internal` in, and reopens it. If anything goes wrong, the old version is put back. Your data isn't touched. Only the program files change.
+
+Pen Pal 2.5.0 and earlier were a single `PenPal.exe` and can't install the folder version themselves; they point you to the releases page instead. Download the zip once by hand, and updates work on their own from then on.
 
 Pen Pal needs to be able to write to the folder `PenPal.exe` sits in (your Desktop or Documents is fine; Program Files is not). If it can't, it links you to the releases page instead.
 
@@ -115,7 +119,7 @@ Pen Pal needs to be able to write to the folder `PenPal.exe` sits in (your Deskt
 
 - With Python 3.8+ and `pip install pywebview`: `python penpal.py` opens the app window. Without pywebview it opens in your browser. `start.bat` does this for you, or runs `PenPal.exe` if it's in the folder.
 - `python server.py` is the plain-library server on its own (browser only).
-- `build-exe.bat` builds `PenPal.exe` locally. Pen Pal's own title bar needs pywebview 5 or newer (frameless windows with drag regions). Normally GitHub builds it: every push runs the tests, builds the exe and self-checks it on Windows. When `APP_VERSION` in server.py changes, that push also publishes a release (v2.0.0, v2.1.0, ...).
+- `build-exe.bat` builds Pen Pal (`PenPal.exe` and `_internal`) locally. Pen Pal's own title bar needs pywebview 5 or newer (frameless windows with drag regions). Normally GitHub builds it: every push runs the tests, builds the folder, self-checks it on Windows and tests a full update end to end. When `APP_VERSION` in server.py changes, that push also publishes a release (v2.0.0, v2.1.0, ...).
 - Tests: `node --test tests/logic.test.js`, `python -m unittest discover -s tests -p "test_*.py"` (server and updater), and the optional browser test `python tests/browser_smoke.py` (needs Playwright and Chrome).
 
 ## Troubleshooting
@@ -126,6 +130,7 @@ Pen Pal needs to be able to write to the folder `PenPal.exe` sits in (your Deskt
 - **Pen Pal says your data folder isn't available:** the synced folder (or its tracker.json) wasn't there when Pen Pal started. Make sure iCloud (or your cloud app) is running and signed in, wait for it to finish syncing, then open Pen Pal again. Pen Pal won't start an empty file there, so your data can't be split in two.
 - **Pen Pal crashed or froze:** open the data folder (Settings, Your data) and look at `pen-pal-log.txt` (this run) and `pen-pal-log.prev.txt` (the run before). They hold start-up details and errors, never poem text. Send them along with a description of what happened.
 - **Reminders don't show up:** Settings, Reading period reminders, Send a test notification. If nothing appears, open Windows Settings, System, Notifications, and make sure Pen Pal is allowed (and Do not disturb is off). The daily check while Pen Pal is closed is a Task Scheduler task called "Pen Pal reminders"; it is removed when you turn the option off or ring off every bell. If you delete Pen Pal, turn reminders off first, or delete that task in Task Scheduler.
-- **The update says it can't install:** move `PenPal.exe` somewhere you can write to (Desktop, Documents), or download the new version from the releases page.
+- **The update says it can't install:** move the Pen Pal folder somewhere you can write to (Desktop, Documents), or download the new version from the releases page. An update that failed part way leaves a log, `pen-pal-update-log.txt`, in the data folder.
+- **Windows Defender removed Pen Pal:** it's a false positive (the app is unsigned). Windows Security, Virus & threat protection, Protection history, then Restore. Your data is stored separately and isn't affected.
 - **You'd rather have Windows' own title bar:** Settings, Title bar, Standard Windows title bar, then reopen Pen Pal. (Since 2.5, Pen Pal's title bar snaps and resizes like any Windows window too.)
 - **The second folder says the last copy failed:** the drive may be unplugged or the folder renamed. Your data is still saved.

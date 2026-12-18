@@ -12,3 +12,5 @@ ios/*.ipa
 ios/screens/
 ios/test.log
 ios/PenPal/Info.plist
+_internal/
+_update/

@@ -31,7 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 
 APP_NAME = "Pen Pal"
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 
 
 def frozen():
@@ -46,7 +46,7 @@ def app_dir():
 
 
 def resource_dir():
-    """Where public/ is. Inside the bundle when built with PyInstaller --onefile."""
+    """Where public/ is. In the bundle's _internal folder when built with PyInstaller."""
     if frozen():
         return getattr(sys, "_MEIPASS", app_dir())
     return app_dir()
@@ -923,8 +923,10 @@ class Handler(SimpleHTTPRequestHandler):
         if st["state"] != "ready" or not can_install():
             return self._send_json(400, {"error": "The update has not finished downloading."})
         try:
-            updater.apply_update(sys.executable, st["path"])
-            updater.relaunch(sys.executable)
+            # The new copy is unpacked into _update and started from there; it waits for this one to
+            # close, swaps itself in and opens the installed PenPal.exe (see updater.py).
+            staged = updater.stage_update(sys.executable, st["path"])
+            updater.relaunch(staged, ["--finish-update", updater.paths_for(sys.executable)["dir"], "--wait-pid", str(os.getpid())])
         except Exception as e:  # noqa: BLE001
             return self._send_json(500, {"error": "Could not install the update: %s" % e})
         if RESTART_HOOK:
