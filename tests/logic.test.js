@@ -1566,3 +1566,37 @@ test('planning leaves out journals that have your poems, skipped ones, and paid 
   L.savePlanPrefs(d, { count: 5, focus: ['florida', 'nope'] });
   assert.deepEqual(d.settings.plan, { count: 5, perPacket: 3, focus: ['florida'], freeOnly: false });
 });
+
+test('directory: limits, themes and format rules are ones the app understands', () => {
+  const raw = require('../public/directory.json');
+  const dir = L.loadDirectory(raw);
+  const by = Object.fromEntries(dir.journals.map((e) => [e.id, e]));
+  for (const r of raw.journals) {
+    const e = by[r.id];
+    assert.deepEqual(e.only, L.FOCUS.map((f) => f[0]).filter((k) => (r.only || []).includes(k)), r.id + ' only');
+    assert.equal(e.only.length, (r.only || []).length, r.id + ' only has a word the app does not know');
+    assert.equal(e.windows.length + e.dated.length, (r.windows || []).length, r.id + ' has a window that was dropped');
+    const kept = L.normalizeRules(r.rules);
+    for (const k of Object.keys(r.rules || {})) assert.deepEqual(kept[k], typeof kept[k] === 'number' ? Number(r.rules[k]) : r.rules[k], r.id + ' rule ' + k);
+    for (const t of [r.theme, r.feeNote, r.paysNote].concat(Object.values(r.rules || {}))) assert.ok(!/[\u2013\u2014]/.test(String(t || '')), r.id + ' has a dash');
+    if (e.rules.via === 'email') assert.ok(e.rules.sendTo || ['ekphrastic-review', 'eunoia-review'].includes(r.id), r.id + ' takes email but has no address');
+  }
+});
+
+test('planner: themed journals carry a note, sent ones count toward the month, limits need your say', () => {
+  const dir = L.loadDirectory({ rev: 1, checked: '2026-12-22', journals: [
+    { id: 'a', name: 'Plain Review', url: 'https://a.example', yearRound: true, fee: 0, simSubs: 'yes' },
+    { id: 'b', name: 'Tide Only', url: 'https://b.example', yearRound: true, fee: 0, simSubs: 'yes', theme: 'poems about tides' },
+    { id: 'c', name: 'Women First', url: 'https://c.example', yearRound: true, fee: 0, simSubs: 'yes', only: ['women'] },
+  ] });
+  const d = L.normalize({ poems: [{ id: 'p', title: 'P', status: 'ready' }], journals: [{ id: 'x', name: 'X' }], submissions: [{ id: 's', journalId: 'x', poemIds: [], sentDate: '2026-12-02', status: 'rejected' }] });
+  const p = L.planMonth(d, dir, { month: '2026-12', count: 3 }, '2026-12-22');
+  assert.equal(p.sent, 1);
+  assert.equal(p.goal, 2);
+  assert.deepEqual(p.picks.map((x) => x.name).sort(), ['Plain Review', 'Tide Only']);
+  assert.match(p.picks.find((x) => x.name === 'Tide Only').notes.join(' '), /They want poems about tides/);
+  assert.equal(L.planMonth(d, dir, { month: '2026-12', count: 1 }, '2026-12-22').picks.length, 0);
+  assert.ok(L.planMonth(d, dir, { month: '2026-12', count: 9, focus: ['women'] }, '2026-12-22').picks.some((x) => x.name === 'Women First'));
+  assert.deepEqual(L.limitsInWords(dir.journals[2]), ['For women writers only']);
+  assert.match(L.periodText(L.loadDirectory({ rev: 1, journals: [{ id: 'd', name: 'D', windows: [['', '01-06', 2027]] }] }).journals[0], '2026-12-22'), /^Until Jan 6, 2027/);
+});

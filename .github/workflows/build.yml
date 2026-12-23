@@ -159,6 +159,8 @@ jobs:
           Get-Process PenPal -ErrorAction SilentlyContinue | Stop-Process -Force
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v$env:OLD_VERSION/PenPal-windows.zip" -OutFile old-release.zip
           Expand-Archive old-release.zip -DestinationPath old-release
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if ($mp) { Write-Host "For comparison, Defender on the last release:"; & $mp.FullName -Scan -ScanType 3 -File "$pwd\old-release" -DisableRemediation }
           python tests/update_from_release.py "old-release\Pen Pal" dist\PenPal-windows.zip
           if ($LASTEXITCODE -ne 0) {
             Get-ChildItem "$env:APPDATA\Pen Pal\data\*.txt", "old-release\Pen Pal\data\*.txt" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "---- $_"; Get-Content $_ -Tail 40 }
