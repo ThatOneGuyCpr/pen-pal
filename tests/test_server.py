@@ -99,7 +99,7 @@ class ServerTests(unittest.TestCase):
         try:
             s, _ = self.put(big)
             self.assertEqual(s, 413)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass  # server refused and hung up before we finished sending: also a rejection
         # and nothing was written
         self.assertFalse(os.path.exists(server.DATA_FILE))
