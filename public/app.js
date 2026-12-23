@@ -1080,7 +1080,12 @@
     if (!info.frameless || document.body.classList.contains('framed')) return;
     const a = desktopApi();
     // The api object is there a moment before its functions are; asking too early got the older title bar.
-    if (!a || (!a.win_mode && !setupTitleBar.ready)) { window.addEventListener('pywebviewready', () => { setupTitleBar.ready = true; setupTitleBar(); }, { once: true }); return; }
+    if (!a || (!a.win_mode && !setupTitleBar.waited)) {
+      const go = () => { setupTitleBar.waited = true; setupTitleBar(); };
+      window.addEventListener('pywebviewready', go, { once: true });
+      if (a) setTimeout(() => { if (!setupTitleBar.waited) go(); }, 3000); // never leave the window without a title bar
+      return;
+    }
     let mode = { mode: 'frameless', appRegion: false, snap: false };
     try { if (a.win_mode) mode = await a.win_mode(); } catch (e) { /* older program: frameless */ }
     if (mode.mode === 'standard' || document.body.classList.contains('framed')) return; // Windows' own title bar is showing
