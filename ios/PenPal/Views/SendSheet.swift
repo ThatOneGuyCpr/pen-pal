@@ -73,10 +73,11 @@ struct SendSheet: View {
                         Text(f.journal.name).font(F.serif(20))
                         Text(f.journal.line).font(F.sans(13.5)).foregroundStyle(P.muted)
                     }
-                    Button("Choose another journal") { journalId = ""; if editing == nil { picked = [] } }.font(F.sans(14))
+                    Button("Choose another journal") { journalId = "" }.font(F.sans(14))
                 }
                 Section {
                     if f.poems.isEmpty { Text("Add poem titles first, in Poems.").foregroundStyle(P.muted) }
+                    GroupMenu { picked = $0 }
                     ForEach(f.poems) { p in
                         Toggle(isOn: Binding(get: { picked.contains(p.id) }, set: { on in
                             if on { picked.append(p.id) } else { picked.removeAll { $0 == p.id } }
@@ -92,7 +93,7 @@ struct SendSheet: View {
                 } header: {
                     ListHeader(f.max.map { "Poems (\(picked.count) of up to \($0))" } ?? "Poems (\(picked.count))")
                 }
-                if editing == nil { SendHelpSections(journalId: journalId, poemIds: picked).id(journalId) }
+                if editing == nil { SendHelpSections(journalId: journalId, poemIds: picked, date: Store.day(sent)).id(journalId) }
                 Section {
                     DatePicker("Date sent", selection: $sent, displayedComponents: .date)
                     if isAnswered {

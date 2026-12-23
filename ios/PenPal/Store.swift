@@ -283,6 +283,7 @@ final class Store {
         "saveFind": "Saved a search", "removeFind": "Removed a saved search", "takeDirChanges": "Took the directory's details", "keepDirChanges": "Kept your details",
         "saveKit": "Changed the submission kit", "markWithdrawn": "Marked work withdrawn", "acceptPoems": "Recorded an answer",
         "logBatch": "Logged several submissions", "savePlan": "Changed the plan", "addPlanned": "Added journals",
+        "saveGroup": "Saved a group", "removeGroup": "Deleted a group",
     ]
 
     /// Change the document: catch up with the file first, apply the change in logic.js, then save.
@@ -451,10 +452,13 @@ final class Store {
     func subForm(_ id: String) -> SubForm? { bridge.json(SubForm.self, "subForm", id) }
     func budget(_ ym: String) -> BudgetModel? { _ = version; return bridge.json(BudgetModel.self, "budget", ym, today) }
     var insights: Insights? { _ = version; return bridge.json(Insights.self, "insights") }
-    func sendHelp(journalId: String, poemIds: [String], simultaneous: Bool?) -> SendHelp? {
+    var groups: [GroupRow] { _ = version; return bridge.json([GroupRow].self, "groups", today) ?? [] }
+    func group(_ id: String) -> GroupDetail? { _ = version; return bridge.json(GroupDetail.self, "group", id, today) }
+    var groupPoems: [PoemChoice] { _ = version; return bridge.json([PoemChoice].self, "groupPoems") ?? [] }
+    func sendHelp(journalId: String, poemIds: [String], simultaneous: Bool?, why: Bool, date: String) -> SendHelp? {
         _ = version
-        struct Ask: Encodable { let journalId: String; let poemIds: [String]; let simultaneous: Bool? }
-        return bridge.json(SendHelp.self, "sendHelp", jsonText(Ask(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous)))
+        struct Ask: Encodable { let journalId: String; let poemIds: [String]; let simultaneous: Bool?; let why: Bool; let date: String }
+        return bridge.json(SendHelp.self, "sendHelp", jsonText(Ask(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, date: date)))
     }
     var kit: KitModel? { _ = version; return bridge.json(KitModel.self, "kit") }
     func kitPreview(_ k: Kit) -> String { _ = version; return bridge.raw("kitPreview", jsonText(k)) ?? "" }

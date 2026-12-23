@@ -1600,3 +1600,88 @@ test('planner: themed journals carry a note, sent ones count toward the month, l
   assert.deepEqual(L.limitsInWords(dir.journals[2]), ['For women writers only']);
   assert.match(L.periodText(L.loadDirectory({ rev: 1, journals: [{ id: 'd', name: 'D', windows: [['', '01-06', 2027]] }] }).journals[0], '2026-12-22'), /^Until Jan 6, 2027/);
 });
+
+// ---------- 2.8: smallest packet, editor and reason, length and season, groups ----------
+const D28 = () => L.normalize({
+  poems: [{ id: 'a', title: 'Snow', status: 'ready', lines: 14, pages: 1, seasons: ['winter'] }, { id: 'b', title: 'Porch', status: 'ready', lines: 60, pages: 2, seasons: ['summer'] }, { id: 'c', title: 'Ash', status: 'ready' }, { id: 'd', title: 'Hymn', status: 'ready' }],
+  journals: [{ id: 'w', name: 'Whale Road Review', dirId: 'whale-road-review', maxPoems: 5, simSubs: 'yes', opens: '2026-06-01', closes: '2026-06-15', repeat: 'yearly' }, { id: 'x', name: 'X', alwaysOpen: true, maxPoems: 5 }],
+});
+const DIR28 = L.loadDirectory(require('../public/directory.json'));
+
+test('2.8 smallest packet: from the directory or your own number, in the checklist, the checks and the plan', () => {
+  const d = D28(), j = d.journals[0], e = L.dirEntryFor(DIR28, j);
+  const count = (ids) => L.sendChecklist(d, j, e, ids, '2027-06-03').items.find((i) => i.id === 'count');
+  assert.deepEqual(count(['a']), { id: 'count', level: 'fix', text: 'Send 3 to 5 poems. Add 2 more.' });
+  assert.equal(count([]).level, 'do');
+  assert.equal(count(['a', 'b', 'c']).text, '3 to 5 poems. You have picked 3.');
+  assert.ok(L.checkSubmission(d, { journalId: 'w', poemIds: ['a'], sentDate: '2027-06-03' }, '2027-06-03', e).some((x) => /at least 3 poems/.test(x)));
+  assert.ok(L.checkBatch(d, DIR28, [{ journalId: 'w', poemIds: ['a'] }], '2027-06-03', '2027-06-03').rows[0].warnings.some((x) => /at least 3/.test(x)));
+  j.minPoems = 4;
+  assert.equal(count(['a', 'b', 'c']).text, 'Send 4 to 5 poems. Add 1 more.'); // yours wins
+  j.minPoems = null;
+  const june = (ids) => L.planMonth(d, DIR28, { month: '2027-06', count: 30, perPacket: 1, poemIds: ids }, '2027-06-01');
+  const pick = june(['a', 'b', 'c', 'd']).picks.find((p) => p.name === 'Whale Road Review');
+  assert.equal(pick.poemIds.length, 3); // one each was asked for, but they want three
+  const few = june(['a', 'b']);
+  assert.ok(few.tooFew > 0 && !few.picks.some((p) => p.name === 'Whale Road Review'));
+  const g = L.parseGuidelines('Please submit 3 to 5 poems.', '');
+  assert.deepEqual([g.minPoems, g.maxPoems], [3, 5]);
+  assert.equal(L.parseGuidelines('Send up to 5 poems.', '').minPoems, null);
+});
+
+test('2.8 letter: the editor by name, and why this journal only when asked', () => {
+  const d = D28(), j = d.journals[1];
+  assert.match(L.buildLetter(d, j, {}, ['a'], {}).body, /^Dear Editors of X,/);
+  Object.assign(j, L.normalizeJournal(Object.assign({}, j, { editor: 'Ada Lane', why: 'I loved the ferry poem in issue 9.' })));
+  assert.match(L.buildLetter(d, j, {}, ['a'], {}).body, /^Dear Ada Lane,/);
+  assert.doesNotMatch(L.buildLetter(d, j, {}, ['a'], {}).body, /ferry/);
+  assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /“Snow\.”\n\nI loved the ferry poem in issue 9\./);
+  L.saveKit(d, { letter: 'Hi {journal}.\nHere: {titles}.\nBye {name}' });
+  assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /^Hi X\.\nHere: “Snow\.”\n\nI loved the ferry poem/);
+  // The letter 2.7 shipped counts as untouched, so it picks up the new greeting.
+  assert.equal(L.normalizeKit({ letter: L.DEFAULT_LETTER.replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', '') }).letter, '');
+});
+
+test('2.8 season and length: which issue a period reads for, and what is over a limit', () => {
+  const r = { issues: 'Jun: fall, winter; Dec: spring, summer', short: 'yes', maxPages: 2 };
+  assert.deepEqual(L.issueSeasons(r, '2027-06-10'), ['fall', 'winter']);
+  assert.deepEqual(L.issueSeasons(r, '2026-12-10'), ['spring', 'summer']);
+  assert.deepEqual(L.issueSeasons(r, '2027-01-10'), ['spring', 'summer']);
+  assert.deepEqual(L.issueSeasons({ issues: 'whenever' }, '2027-01-10'), []);
+  const d = D28(), j = d.journals[1];
+  j.rules = L.normalizeRules(r);
+  const text = L.sendChecklist(d, j, null, ['a', 'b'], '2027-06-10').items.map((i) => i.level + ' ' + i.text).join('\n');
+  assert.match(text, /do They are reading for fall and winter issues\. You marked “Porch” for summer\./);
+  assert.match(text, /“Porch” may be long for them/);
+  assert.match(text, /fix These come to 3 pages, and they take 2 in all/);
+  j.rules = L.normalizeRules({ maxLines: 50 });
+  assert.match(L.sendChecklist(d, j, null, ['b'], '2027-06-10').items.find((i) => i.id === 'over-b').text, /60 lines, and their limit is 50/);
+  const m = L.poemMatches(d, null, 'b', '2027-06-10');
+  assert.equal(m.hidden.long, 1);
+  // The plan prefers the winter poem for the June period
+  const only = { rev: 1, checked: '', journals: DIR28.journals.filter((x) => x.id === 'whale-road-review') };
+  const p = L.planMonth(d, only, { month: '2027-06', count: 30, perPacket: 3, poemIds: ['a', 'b', 'c', 'd'] }, '2027-06-01').picks.find((x) => x.name === 'Whale Road Review');
+  assert.ok(p.poemIds.includes('a') && !p.poemIds.includes('b'));
+  assert.match(p.reasons.join(';'), /fall and winter issues, which suits “Snow”/);
+});
+
+test('2.8 groups: saved by id, reported everywhere, cleaned up with a deleted poem, kept through undo', () => {
+  const d = D28();
+  assert.match(L.saveGroup(d, { name: 'One', poemIds: ['a'] }).error, /at least two/);
+  const { id } = L.saveGroup(d, { name: 'Family', poemIds: ['a', 'c', 'd', 'gone'] });
+  assert.match(L.saveGroup(d, { name: 'family', poemIds: ['a', 'b'] }).error, /already/);
+  d.submissions = L.normalize({ submissions: [
+    { id: '1', journalId: 'w', poemIds: ['a', 'c', 'd'], sentDate: '2027-06-01', status: 'pending', withdrawnPoemIds: ['a'] },
+    { id: '2', journalId: 'x', poemIds: ['a', 'b'], sentDate: '2027-05-01', status: 'accepted', acceptedPoemIds: ['a'], responseDate: '2027-06-01' }] }).submissions;
+  const r = L.groupReport(d, id, '2027-06-11');
+  assert.deepEqual(r.free.map((p) => p.id), ['c', 'd']);
+  assert.deepEqual([r.out.length, r.out[0].whole, r.out[0].waiting, r.out[0].days], [1, true, ['c', 'd'], 10]);
+  assert.deepEqual([r.past.length, r.past[0].taken], [1, ['a']]);
+  const back = L.normalize(JSON.parse(JSON.stringify(d)));
+  assert.deepEqual(back.groups, d.groups);
+  L.removePoem(d, 'c');
+  assert.deepEqual(L.groupById(d, id).poemIds, ['a', 'd']);
+  L.removeGroup(d, id);
+  assert.equal(d.groups.length, 0);
+  assert.deepEqual(L.normalize({}).groups, []); // files from before groups
+});

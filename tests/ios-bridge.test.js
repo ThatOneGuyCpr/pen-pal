@@ -433,3 +433,38 @@ test('1.3 the plan: within budget, adjustable, and journals can be added from it
   assert.equal(PP.addPlanned(JSON.stringify(fresh), TODAY), String(fresh.length));
   assert.equal(PP.addPlanned(JSON.stringify(fresh), TODAY), '0');
 });
+
+test('2.8 on the phone: poem length and season, editor and why, minimums and groups', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const f = J(PP.poem('p1', TODAY));
+  assert.deepEqual([f.lines, f.pages, f.seasons], ['', '', []]);
+  PP.savePoem(JSON.stringify({ id: 'p1', title: 'Salt', status: 'ready', notes: '', lines: '14', pages: '1', seasons: ['winter'] }));
+  PP.savePoem(JSON.stringify({ id: 'p1', title: 'Salt', status: 'ready', notes: 'n' })); // a form without them leaves them alone
+  assert.deepEqual([J(PP.poem('p1', TODAY)).lines, J(PP.poem('p1', TODAY)).seasons], ['14', ['winter']]);
+
+  const form = J(PP.journal('pl', TODAY)).form;
+  assert.deepEqual([form.minPoems, form.editor, form.why], ['', '', '']);
+  assert.match(J(PP.saveJournal(JSON.stringify(Object.assign({}, form, { minPoems: '9' })))).error, /fewest/);
+  PP.saveJournal(JSON.stringify(Object.assign({}, form, { minPoems: '3', editor: 'Ada Lane', why: 'I loved issue 9.' })));
+  assert.ok(J(PP.sendForm('pl', TODAY)).journal.line.includes('3 to 5 poems'));
+  const draft = { journalId: 'pl', poemIds: ['p1'], sentDate: TODAY, feePaid: '' };
+  assert.ok(J(PP.sendCheck(JSON.stringify(draft), TODAY)).warn.some((w) => /at least 3/.test(w)));
+  const help = J(PP.sendHelp(JSON.stringify({ journalId: 'pl', poemIds: ['p1'], why: true, date: TODAY })));
+  assert.equal(help.whyText, 'I loved issue 9.');
+  assert.match(help.letter, /^Dear Ada Lane,[\s\S]*I loved issue 9\./);
+
+  assert.match(J(PP.saveGroup(JSON.stringify({ id: '', name: 'Sea', poemIds: ['p1'], notes: '' }))).error, /at least two/);
+  const { id } = J(PP.saveGroup(JSON.stringify({ id: '', name: 'Sea', poemIds: ['p1', 'p2'], notes: '' })));
+  PP.logSubmission(JSON.stringify({ journalId: 'pl', poemIds: ['p1', 'p2'], sentDate: TODAY }));
+  const [g] = J(PP.groups(TODAY));
+  assert.deepEqual([g.titles, g.line, g.poemIds.length], ['Salt, Tide Chart', 'Out at 1 journal', 2]);
+  const d = J(PP.group(id, TODAY));
+  assert.deepEqual([d.out.length, d.out[0].name, d.out[0].titles], [1, 'Poet Lore', 'The whole group']);
+  const plan = J(PP.planModel(JSON.stringify({ month: '2027-01', budget: '', skip: [], poemIds: ['p1', 'p2'], group: 'on' }), TODAY));
+  assert.ok(plan.picks.length);
+  assert.ok(J(PP.planModel(JSON.stringify({ month: '2027-01', budget: '', skip: [], poemIds: ['p1', 'p2'], group: '' }), TODAY)));
+  assert.equal(PP.removeGroup(id), true);
+  assert.deepEqual(J(PP.groups(TODAY)), []);
+  assert.equal(PP.group(id, TODAY), 'null');
+});

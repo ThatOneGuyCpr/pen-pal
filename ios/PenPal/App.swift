@@ -96,8 +96,9 @@ struct MainTabs: View {
         let s = store.demoScreen
         if s == "journals" || s.hasPrefix("journal:") { tab = 1 }
         if s.hasPrefix("journal:") { journalsPath.append(JournalRoute(id: String(s.dropFirst(8)))) }
-        if s == "poems" || s.hasPrefix("poem:") { tab = 2 }
+        if s == "poems" || s.hasPrefix("poem:") || s.hasPrefix("group:") { tab = 2 }
         if s.hasPrefix("poem:") { poemsPath.append(PoemRoute(id: String(s.dropFirst(5)))) }
+        if s.hasPrefix("group:") { poemsPath.append(GroupRoute(id: String(s.dropFirst(6)))) }
         if s == "find" || s == "filters" || s == "quickadd" || s.hasPrefix("dir:") { tab = 1; journalsPath.append(FindRoute()) }
         if s.hasPrefix("dir:") { journalsPath.append(DirRoute(id: String(s.dropFirst(4)))) }
         if s == "sent" || s == "insights" || s.hasPrefix("editsub:") { tab = 3 }

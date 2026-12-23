@@ -72,7 +72,7 @@ def main(old_dir, new_zip):
     subprocess.Popen([os.path.join(old_dir, "PenPal.exe")], cwd=old_dir, env=env)
     with open(os.path.join(old_dir, "_internal", "public", "index.html"), encoding="utf-8"):
         pass
-    old_version = os.environ.get("OLD_VERSION", "2.6.0")
+    old_version = os.environ.get("OLD_VERSION", "2.7.0")
     port = wait_for(old_version, 90)
     if not port:
         return "the old version (%s) never answered" % old_version

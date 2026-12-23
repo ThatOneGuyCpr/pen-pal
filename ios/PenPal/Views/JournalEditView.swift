@@ -50,13 +50,20 @@ struct JournalEditView: View {
                 }
                 Section(header: ListHeader("What they want")) {
                     LabeledContent("Fee") { TextField("Free, or $3", text: $form.fee).multilineTextAlignment(.trailing).keyboardType(.decimalPad) }
-                    LabeledContent("Poems at a time") { TextField("Up to", text: $form.maxPoems).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
+                    LabeledContent("Fewest poems") { TextField("Any", text: $form.minPoems).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
+                    LabeledContent("Most poems") { TextField("Any", text: $form.maxPoems).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
                     LabeledContent("Usual reply (days)") { TextField("Days", text: $form.replyDays).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
                     yesNo("Simultaneous submissions", $form.simSubs)
                     yesNo("Pays", $form.pays)
                     yesNo("Takes reprints", $form.reprints)
                 }
                 RulesSection(rules: $form.rules, directorySays: directorySays)
+                Section {
+                    TextField("Editor to address, from their masthead", text: $form.editor).textContentType(.name)
+                    TextField("Why this journal", text: $form.why, axis: .vertical).lineLimit(2...6)
+                } header: { ListHeader("For your letter") } footer: {
+                    ListFooter("A poet you found there, or a piece you liked. It only goes in a letter when you turn it on, so write it the way you would say it to them.")
+                }
                 Section(header: ListHeader("Notes")) {
                     TextField("Anything worth remembering", text: $form.notes, axis: .vertical).lineLimit(3...8)
                 }

@@ -4,10 +4,26 @@ struct PoemsView: View {
     @Environment(Store.self) private var store
     @State private var query = ""
     @State private var adding = false
+    @State private var newGroup: GroupForm?
 
     var body: some View {
         let poems = store.poems(query)
         List {
+            if query.isEmpty && poems.count > 1 {
+                Section(header: ListHeader("Groups")) {
+                    ForEach(store.groups) { g in
+                        NavigationLink(value: GroupRoute(id: g.id)) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(g.name).font(F.sans(16, .semibold))
+                                Text(g.titles).font(F.sans(13.5)).foregroundStyle(P.muted).lineLimit(2)
+                                Text(g.line).font(F.sans(13.5)).foregroundStyle(P.blue)
+                            }
+                        }
+                        .listRowBackground(P.panel)
+                    }
+                    Button { newGroup = GroupForm() } label: { Label("New group", systemImage: "plus") }.listRowBackground(P.panel)
+                }
+            }
             if poems.isEmpty {
                 Text(query.isEmpty ? "No poems yet. Add your titles: titles and notes only, never the poems themselves." : "No poems match.")
                     .font(F.sans(14)).foregroundStyle(P.muted).listRowBackground(P.panel)
@@ -32,7 +48,9 @@ struct PoemsView: View {
             }
         }
         .navigationDestination(for: PoemRoute.self) { r in PoemDetailView(id: r.id) }
+        .navigationDestination(for: GroupRoute.self) { r in GroupView(id: r.id) }
         .sheet(isPresented: $adding) { AddPoemsSheet() }
+        .sheet(item: $newGroup) { f in GroupEditSheet(form: f) }
     }
 }
 
@@ -81,6 +99,9 @@ struct PoemDetailView: View {
     @State private var title = ""
     @State private var status = "draft"
     @State private var notes = ""
+    @State private var lines = ""
+    @State private var pages = ""
+    @State private var seasons: [String] = []
     @State private var loaded = false
     @State private var error = ""
     @State private var confirmDelete = false
@@ -98,6 +119,15 @@ struct PoemDetailView: View {
                     }
                 } footer: {
                     ListFooter(p.label)
+                }
+                Section {
+                    LabeledContent("Lines") { TextField("Not noted", text: $lines).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
+                    LabeledContent("Pages") { TextField("Not noted", text: $pages).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
+                    DisclosureGroup(seasons.isEmpty ? "Season, if it has one" : "Season: \(seasons.joined(separator: ", "))") {
+                        PoemToggles(poems: ["spring", "summer", "fall", "winter"].map { PoemChoice(id: $0, title: $0.capitalized) }, picked: $seasons)
+                    }
+                } footer: {
+                    ListFooter("Optional. Used to check journals' limits and match poems to the right issue.")
                 }
                 Section(header: ListHeader("Notes")) {
                     TextField("Revisions, where it fits, anything", text: $notes, axis: .vertical).lineLimit(3...8)
@@ -124,8 +154,8 @@ struct PoemDetailView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    struct Edit: Encodable { let id: String; let title: String; let status: String; let notes: String }
-                    if let r = store.decode(SaveResult.self, store.change("savePoem", jsonText(Edit(id: id, title: title, status: status, notes: notes)))) {
+                    struct Edit: Encodable { let id: String; let title: String; let status: String; let notes: String; let lines: String; let pages: String; let seasons: [String] }
+                    if let r = store.decode(SaveResult.self, store.change("savePoem", jsonText(Edit(id: id, title: title, status: status, notes: notes, lines: lines, pages: pages, seasons: seasons)))) {
                         error = r.error
                     }
                 }
@@ -134,7 +164,7 @@ struct PoemDetailView: View {
         }
         .onAppear {
             guard !loaded, let p else { return }
-            title = p.title; status = p.status; notes = p.notes; loaded = true
+            title = p.title; status = p.status; notes = p.notes; lines = p.lines; pages = p.pages; seasons = p.seasons; loaded = true
         }
         .confirmationDialog("Remove this poem?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {

@@ -446,3 +446,7 @@ textarea.letter { font: 400 14px/1.55 var(--sans); margin-bottom: 10px; }
 .planlist .t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
 .letterview { white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
 @media (max-width: 900px) { .plan, .sendgrid { grid-template-columns: 1fr; } }
+.grouprow { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.grouprow .btnrow { flex: none; }
+.grouppick { align-items: center; margin: 0 0 10px; }
+.folderrow > .sub { align-self: center; }

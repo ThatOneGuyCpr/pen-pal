@@ -154,7 +154,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_VERSION: "2.6.0"
+          OLD_VERSION: "2.7.0"
         run: |
           Get-Process PenPal -ErrorAction SilentlyContinue | Stop-Process -Force
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v$env:OLD_VERSION/PenPal-windows.zip" -OutFile old-release.zip

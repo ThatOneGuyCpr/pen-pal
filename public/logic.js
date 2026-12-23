@@ -75,7 +75,7 @@
 
   // ---------- data model ----------
   function emptyData() {
-    return { rev: 0, poems: [], journals: [], submissions: [], manuscripts: [], entries: [], settings: normalizeSettings(), saveId: '', savedOn: '', savedAt: '', lineage: [] };
+    return { rev: 0, poems: [], journals: [], submissions: [], manuscripts: [], entries: [], groups: [], settings: normalizeSettings(), saveId: '', savedOn: '', savedAt: '', lineage: [] };
   }
 
   // Rights a journal took when it accepted a poem, and when the poem is free to go again.
@@ -91,6 +91,13 @@
       credit: str(r.credit, 600).trim(),
     };
   }
+  const SEASONS = ['spring', 'summer', 'fall', 'winter'];
+  const small = (v) => { const n = intOrNull(v); return n && n > 0 && n < 10000 ? n : null; };
+  // A few poems you send out together. Only their ids: the titles live on the poems.
+  function normalizeGroup(g) {
+    g = g || {};
+    return carry({ id: str(g.id, 80) || uid(), name: str(g.name, 120).trim(), poemIds: Array.from(new Set(arr(g.poemIds).map((x) => str(x, 80)).filter(Boolean))), notes: str(g.notes, 2000) }, g);
+  }
   function normalizePoem(p) {
     p = p || {};
     return carry({
@@ -101,6 +108,8 @@
       publishedDate: str(p.publishedDate, 60),
       notes: str(p.notes, 5000),
       rights: normalizeRights(p.rights),
+      lines: small(p.lines), pages: small(p.pages), // how long it is; the poem itself is never here
+      seasons: SEASONS.filter((x) => arr(p.seasons).includes(x)),
     }, p);
   }
   const MMDD = (v) => (typeof v === 'string' && /^\d{2}-\d{2}$/.test(v) && isDate('2028-' + v) ? v : '');
@@ -126,6 +135,9 @@
       checked: dateOr(j.checked),
       fee: numOrNull(j.fee),
       maxPoems: intOrNull(j.maxPoems),
+      minPoems: small(j.minPoems),
+      editor: str(j.editor, 200).trim(), // who the cover letter is addressed to
+      why: str(j.why, 1000).trim(), // why this journal: a poet you found there, a piece you liked
       simSubs: SIM_VALUES.includes(j.simSubs) ? j.simSubs : 'unknown',
       notes: str(j.notes, 5000),
       rules: normalizeRules(j.rules), // how they want a submission laid out and sent
@@ -238,6 +250,7 @@
     d.submissions = arr(raw.submissions).map(normalizeSubmission);
     d.manuscripts = arr(raw.manuscripts).map(normalizeManuscript).filter((m) => m.title);
     d.entries = arr(raw.entries).map(normalizeEntry).filter((e) => e.name);
+    d.groups = arr(raw.groups).map(normalizeGroup).filter((g) => g.name);
     d.settings = normalizeSettings(raw.settings);
     // Which save this is, and the saves it builds on: lets two computers sharing a synced folder
     // notice when one replaced the other's work. Written by the server; the page only carries them.
@@ -347,6 +360,7 @@
 
   function removePoem(data, poemId) {
     data.poems = data.poems.filter((p) => p.id !== poemId);
+    for (const g of arr(data.groups)) g.poemIds = g.poemIds.filter((id) => id !== poemId);
     for (const m of arr(data.manuscripts)) m.poemIds = m.poemIds.filter((id) => id !== poemId);
     let touched = 0;
     for (const s of data.submissions) {
@@ -569,7 +583,9 @@
 
   // ---------- pre-send checks ----------
   // draft: { id?, poemIds, journalId, sentDate }. Returns an array of plain-language warnings.
-  function checkSubmission(data, draft, today) {
+  // The fewest poems a journal takes: yours, or what the directory says.
+  const minPoemsFor = (journal, entry) => { const n = (journal && journal.minPoems) || (entry && entry.minPoems) || null; return n && n > 1 ? n : null; };
+  function checkSubmission(data, draft, today, entry) {
     const w = [];
     const journal = journalById(data, draft.journalId);
     const ids = arr(draft.poemIds);
@@ -579,6 +595,8 @@
     if (journal.maxPoems && ids.length > journal.maxPoems) {
       w.push(journal.name + ' takes at most ' + journal.maxPoems + ' poem' + (journal.maxPoems === 1 ? '' : 's') + ' per submission, and this one has ' + ids.length + '.');
     }
+    const least = minPoemsFor(journal, entry);
+    if (least && ids.length && ids.length < least) w.push(journal.name + ' asks for at least ' + least + ' poems, and this one has ' + ids.length + '.');
     const sent = dateOr(draft.sentDate) || today;
     if (sent) {
       const win = currentWindow(journal, sent);
@@ -1110,7 +1128,7 @@
     return {
       id: str(e.id, 80), name: str(e.name, 300).trim(), url: cleanUrl(e.url),
       windows, dated, yearRound: e.yearRound === true, windowsUnknown: !windows.length && !dated.length && e.yearRound !== true,
-      fee: numOrNull(e.fee), feeNote: str(e.feeNote, 200), maxPoems: intOrNull(e.maxPoems),
+      fee: numOrNull(e.fee), feeNote: str(e.feeNote, 200), maxPoems: intOrNull(e.maxPoems), minPoems: small(e.minPoems),
       simSubs: YN.includes(e.simSubs) ? e.simSubs : 'unknown', pays: YN.includes(e.pays) ? e.pays : 'unknown',
       paysNote: str(e.paysNote, 200), payPerPoem: pay !== null && pay > 0 ? pay : null,
       reprints: YN.includes(e.reprints) ? e.reprints : 'unknown',
@@ -1299,6 +1317,37 @@
       .map((f) => ({ id: str(f.id, 80) || uid(), name: str(f.name, 60).trim(), opts: normalizeFindOpts(f.opts) })).slice(-20);
   }
 
+  // ---------- poem groups ----------
+  const groupById = (data, id) => arr(data.groups).find((g) => g.id === id) || null;
+  // Returns { id, error }. A new group has no id yet.
+  function saveGroup(data, fields) {
+    const g = normalizeGroup(fields);
+    g.poemIds = g.poemIds.filter((id) => poemById(data, id));
+    if (!g.name) return { id: '', error: 'Give the group a name.' };
+    if (g.poemIds.length < 2) return { id: '', error: 'Pick at least two poems.' };
+    if (data.groups.some((x) => x.id !== g.id && x.name.toLowerCase() === g.name.toLowerCase())) return { id: '', error: 'You already have a group called "' + g.name + '".' };
+    const at = data.groups.findIndex((x) => x.id === g.id);
+    if (at >= 0) data.groups[at] = Object.assign(data.groups[at], g);
+    else data.groups.push(g);
+    return { id: g.id, error: '' };
+  }
+  function removeGroup(data, id) { data.groups = data.groups.filter((g) => g.id !== id); }
+  // Where a group is: every submission holding any of it, which poems, and what came back.
+  function groupReport(data, id, today) {
+    const g = groupById(data, id);
+    if (!g) return null;
+    const poems = g.poemIds.map((x) => poemById(data, x)).filter(Boolean);
+    const free = poems.filter((p) => !placement(data, p.id));
+    const rows = data.submissions.map((sub) => {
+      const ids = g.poemIds.filter((x) => sub.poemIds.includes(x));
+      const waiting = sub.status === 'pending' ? ids.filter((x) => activePoemIds(sub).includes(x)) : [];
+      return { sub, journal: journalById(data, sub.journalId), ids, whole: ids.length === poems.length, waiting, taken: ids.filter((x) => acceptedPoemIdsOf(sub).includes(x)),
+        days: sub.sentDate ? daysBetween(sub.sentDate, sub.status === 'pending' ? today : sub.responseDate || today) : null };
+    }).filter((r) => r.ids.length).sort((a, b) => (b.sub.sentDate || '').localeCompare(a.sub.sentDate || ''));
+    return { group: g, poems, free, out: rows.filter((r) => r.waiting.length), past: rows.filter((r) => !r.waiting.length),
+      pages: poems.reduce((t, p) => t + (p.pages || 0), 0), unsized: poems.filter((p) => !p.pages).length };
+  }
+
   // ---------- where can this poem go? ----------
   // Journals (yours and the directory's) that are open now or opening within `within` days and have not
   // seen this poem. Leaves out ones that do not take simultaneous submissions while the poem is out.
@@ -1306,7 +1355,7 @@
     opts = opts || {};
     const within = opts.within == null ? 30 : opts.within;
     const poem = poemById(data, poemId);
-    const out = { poem, placed: false, out: 0, items: [], hidden: { seen: 0, noSim: 0, closed: 0, fee: 0 } };
+    const out = { poem, placed: false, out: 0, items: [], hidden: { seen: 0, noSim: 0, closed: 0, fee: 0, long: 0 } };
     if (!poem) return out;
     if (placement(data, poemId)) { out.placed = true; return out; }
     const pending = pendingSubsFor(data, poemId);
@@ -1329,7 +1378,14 @@
       if (!['open', 'always', 'soon'].includes(c.state.kind)) { out.hidden.closed++; continue; }
       if (pending.length && c.simSubs === 'no') { out.hidden.noSim++; continue; }
       if (opts.free && c.fee !== 0) { out.hidden.fee++; continue; }
+      const fit = poemFit(poem, rulesFor(c.mine, c.entry), today);
+      if (fit.over.length) { out.hidden.long++; continue; }
       const notes = [];
+      if (fit.inSeason) notes.push('Reading for ' + fit.issues.join(' and ') + ' issues, which suits it.');
+      else if (fit.inSeason === false) notes.push('Reading for ' + fit.issues.join(' and ') + ' issues, so it may feel out of season.');
+      if (fit.brief) notes.push('They like short poems.');
+      const least = minPoemsFor(c.mine, c.entry);
+      if (least) notes.push('Send at least ' + least + ' poems.');
       if (pending.length && c.simSubs === 'unknown') notes.push('Out elsewhere; check whether they take simultaneous submissions.');
       if (c.mine && data.submissions.some((s) => s.journalId === c.mine.id && s.status === 'pending')) notes.push('You already have a submission waiting there.');
       if (c.fee && left.budget !== null && round2(left.counted + c.fee) > left.budget) notes.push('The fee would put you over this month\'s budget.');
@@ -1419,6 +1475,7 @@
       blind: YN.includes(r.blind) ? r.blind : 'unknown', nameOnPages: YN.includes(r.nameOnPages) ? r.nameOnPages : 'unknown',
       letterIn: pick(LETTER_PLACES, r.letterIn), bioWords: count(r.bioWords),
       maxPages: count(r.maxPages), pagesPerPoem: count(r.pagesPerPoem), maxLines: count(r.maxLines),
+      short: YN.includes(r.short) ? r.short : 'unknown', issues: str(r.issues, 200).trim(),
       withdraw: str(r.withdraw, 300).trim(), other: str(r.other, 600).trim(),
     };
   }
@@ -1433,6 +1490,34 @@
     return out;
   }
 
+  // Which seasons a submission sent on this date is read for. Rules say it like "Jun: fall, winter; Dec: spring, summer",
+  // each part starting with the month that reading period opens.
+  function issueSeasons(rules, date) {
+    const parts = str(rules && rules.issues, 200).split(';').map((part) => {
+      const m = part.match(/^\s*([a-z]{3})[a-z]*\s*:\s*(.+)$/i);
+      const month = m ? MONTH_NAMES.findIndex((x) => x.toLowerCase().startsWith(m[1].toLowerCase())) + 1 : 0;
+      return { month, seasons: m ? SEASONS.filter((x) => new RegExp('\\b' + (x === 'fall' ? '(fall|autumn)' : x) + '\\b', 'i').test(m[2])) : [] };
+    }).filter((x) => x.month && x.seasons.length).sort((a, b) => a.month - b.month);
+    if (!parts.length || !dateOr(date)) return [];
+    const now = Number(date.slice(5, 7));
+    const before = parts.filter((x) => x.month <= now);
+    return (before.length ? before[before.length - 1] : parts[parts.length - 1]).seasons; // before the first one, it is last year's
+  }
+  // How a poem suits a journal: what is over its limits, and what it would and would not like.
+  const SHORT_LINES = 24, LONG_LINES = 40;
+  function poemFit(poem, rules, date) {
+    const r = normalizeRules(rules);
+    const over = [];
+    if (r.maxLines && poem.lines > r.maxLines) over.push(poem.lines + ' lines, and their limit is ' + r.maxLines);
+    if (r.pagesPerPoem && poem.pages > r.pagesPerPoem) over.push(poem.pages + ' pages, and their limit is ' + r.pagesPerPoem);
+    if (r.maxPages && poem.pages > r.maxPages) over.push(poem.pages + ' pages, and they take ' + r.maxPages + ' in all');
+    const issues = issueSeasons(r, date);
+    const inSeason = issues.length && poem.seasons.length ? poem.seasons.some((x) => issues.includes(x)) : null;
+    const long = r.short === 'yes' && (poem.lines > LONG_LINES || (!poem.lines && poem.pages > 1));
+    const brief = r.short === 'yes' && !!poem.lines && poem.lines <= SHORT_LINES;
+    return { over, issues, inSeason, long, brief, score: (inSeason ? 2 : inSeason === false ? -2 : 0) + (brief ? 1 : long ? -1.5 : 0) };
+  }
+
   // The rules in words, one [label, text] pair each, leaving out what is not known.
   function rulesInWords(rules) {
     const r = normalizeRules(rules);
@@ -1442,6 +1527,8 @@
       ['Files', [labelIn(FILE_RULES, r.files), r.types.map((x) => '.' + x).join(', ')].filter(Boolean).join('; ')],
       ['Type', [r.font, r.size ? r.size + ' pt' : '', labelIn(SPACINGS, r.spacing).toLowerCase()].filter(Boolean).join(', ')],
       ['Length', [r.maxPages ? pl(r.maxPages, 'page') + ' in all' : '', r.pagesPerPoem ? pl(r.pagesPerPoem, 'page') + ' a poem' : '', r.maxLines ? pl(r.maxLines, 'line') + ' a poem' : ''].filter(Boolean).join(', ')],
+      ['Likes', r.short === 'yes' ? 'Short poems' : r.short === 'no' ? 'Long poems are welcome' : ''],
+      ['Issues', r.issues],
       ['Your name', r.blind === 'yes' ? 'Leave it off; they read blind' : r.nameOnPages === 'yes' ? 'On every page' : ''],
       ['Cover letter', labelIn(LETTER_PLACES, r.letterIn)],
       ['Bio', r.bioWords ? 'Up to ' + r.bioWords + ' words' : ''],
@@ -1452,8 +1539,9 @@
   const limitsInWords = (e) => [e.only.length ? 'For ' + e.only.map((k) => focusLabel(k).replace(/^(Women|Writers|Emerging)/, (x) => x.toLowerCase())).join(' and ') + ' only' : '', e.theme ? 'Wants ' + e.theme : ''].filter(Boolean);
 
   // ---------- submission kit: your bio, handles and cover letter ----------
-  const DEFAULT_LETTER = 'Dear Editors of {journal},\n\nPlease consider {poems} for publication: {titles}.\n\n{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
-  const LETTER_FIELDS = [['{journal}', 'the journal\'s name'], ['{poems}', '"my poem" or "my three poems"'], ['{titles}', 'the poem titles'], ['{count}', 'how many poems'],
+  const DEFAULT_LETTER = 'Dear {editors},\n\nPlease consider {poems} for publication: {titles}.\n\n{why}\n\n{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
+  const OLD_LETTER = DEFAULT_LETTER.replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', ''); // before 2.8
+  const LETTER_FIELDS = [['{editors}', 'the editor you saved for that journal, or "Editors of" and its name'], ['{why}', 'why this journal, when you turn it on for that submission'], ['{journal}', 'the journal\'s name'], ['{poems}', '"my poem" or "my three poems"'], ['{titles}', 'the poem titles'], ['{count}', 'how many poems'],
     ['{simultaneous}', 'a line saying it is a simultaneous submission, when it is'], ['{bio}', 'the longest bio that fits their limit'], ['{name}', 'your name'], ['{email}', 'your email'], ['{handles}', 'your social handles']];
   const wordCount = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
   function normalizeKit(k) {
@@ -1461,7 +1549,7 @@
     return {
       name: str(k.name, 120).trim(), email: str(k.email, 200).trim(), handles: str(k.handles, 400).trim(),
       bioShort: str(k.bioShort, 2000).trim(), bio: str(k.bio, 4000).trim(), bioLong: str(k.bioLong, 6000).trim(),
-      letter: str(k.letter, 8000).trim(),
+      letter: str(k.letter, 8000).trim() === OLD_LETTER ? '' : str(k.letter, 8000).trim(),
     };
   }
   const kitReady = (settings) => { const k = normalizeKit(settings && settings.kit); return !!(k.name && (k.bio || k.bioShort || k.bioLong)); };
@@ -1500,7 +1588,9 @@
     const sim = opts.simultaneous === undefined ? outElsewhere(data, poemIds, journal && journal.id, opts.subId) : !!opts.simultaneous;
     const bio = pickBio(kit, r.bioWords);
     const jn = journal ? journal.name : '';
+    const why = opts.why && journal ? journal.why || '' : '';
     const vals = {
+      '{editors}': (journal && journal.editor) || 'Editors of ' + (jn || 'your journal'), '{why}': why,
       '{journal}': jn || 'your journal',
       '{poems}': n === 1 ? 'my poem' : n ? 'my ' + (COUNT_WORDS[n] || n) + ' poems' : 'my poems',
       '{count}': n ? COUNT_WORDS[n] || String(n) : '',
@@ -1508,7 +1598,9 @@
       '{simultaneous}': sim ? 'This is a simultaneous submission. I will let you know right away if ' + (n === 1 ? 'the poem is' : 'any of these poems are') + ' accepted elsewhere.' : '',
       '{bio}': bio.text, '{name}': kit.name, '{email}': kit.email, '{handles}': kit.handles,
     };
-    const template = kit.letter || DEFAULT_LETTER;
+    let template = kit.letter || DEFAULT_LETTER;
+    // A letter of your own from before these blanks: the reason goes in after the titles.
+    if (why && !template.includes('{why}')) template = template.includes('{titles}') ? template.replace(/^(.*\{titles\}.*)$/m, '$1\n\n{why}') : template + '\n\n{why}';
     const body = template.split('\n').map((line) => {
       const used = LETTER_FIELDS.map((f) => f[0]).filter((f) => line.includes(f));
       let text = line.replace(/\{[a-z]+\}/g, (f) => (f in vals ? vals[f] : f));
@@ -1543,7 +1635,7 @@
 
   // The checklist for one submission. level: 'fix' (something to change), 'do' (their rule),
   // 'usual' (they did not say, so this is the common practice).
-  function sendChecklist(data, journal, entry, poemIds) {
+  function sendChecklist(data, journal, entry, poemIds, date) {
     if (!journal) return { items: [], known: false, rules: normalizeRules() };
     const r = rulesFor(journal, entry);
     const ids = arr(poemIds);
@@ -1553,10 +1645,23 @@
     const add = (id, level, text) => items.push({ id, level, text });
     const names = fileNames(data, r, ids);
     const pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
-    if (journal.maxPoems) {
+    const least = minPoemsFor(journal, entry), most = journal.maxPoems;
+    if (least && n < least && !(most && n > most)) {
+      add('count', n ? 'fix' : 'do', (most && most > least ? 'Send ' + least + ' to ' + most + ' poems.' : most === least ? 'Send ' + pl(least, 'poem') + '.' : 'Send at least ' + pl(least, 'poem') + '.') + (n ? ' Add ' + (least - n) + ' more.' : ''));
+    } else if (journal.maxPoems) {
       if (n > journal.maxPoems) add('count', 'fix', 'They take up to ' + pl(journal.maxPoems, 'poem') + '. Take out ' + (n - journal.maxPoems) + '.');
-      else add('count', 'do', 'Up to ' + pl(journal.maxPoems, 'poem') + '. You have picked ' + n + '.');
+      else add('count', 'do', (least && most > least ? least + ' to ' + pl(most, 'poem') : 'Up to ' + pl(journal.maxPoems, 'poem')) + '. You have picked ' + n + '.');
     } else if (n > 5) add('count', 'usual', 'No limit noted. Three to five poems is typical, and you have picked ' + n + '.');
+    const picked = ids.map((id) => poemById(data, id)).filter(Boolean);
+    const fits = picked.map((p) => ({ p, f: poemFit(p, r, date) }));
+    const quoted = (list) => titleList(list.map((x) => x.p.title));
+    for (const x of fits) if (x.f.over.length) add('over-' + x.p.id, 'fix', '\u201c' + x.p.title + '\u201d is ' + x.f.over[0] + '.');
+    const pages = picked.reduce((t, p) => t + (p.pages || 0), 0);
+    if (r.maxPages && pages > r.maxPages && !fits.some((x) => x.p.pages > r.maxPages)) add('pages', 'fix', 'These come to ' + pages + ' pages, and they take ' + r.maxPages + ' in all.');
+    const off = fits.filter((x) => x.f.inSeason === false), longer = fits.filter((x) => x.f.long);
+    const reading = issueSeasons(r, date);
+    if (reading.length) add('season', 'do', 'They are reading for ' + reading.join(' and ') + ' issues.' + (off.length ? ' You marked ' + quoted(off) + ' for ' + Array.from(new Set(off.flatMap((x) => x.p.seasons))).join(' or ') + '.' : ''));
+    if (r.short === 'yes') add('short', 'do', 'They lean toward short poems.' + (longer.length ? ' ' + quoted(longer) + ' may be long for them.' : ''));
     if (r.files === 'separate') add('files', 'do', 'Send each poem as its own submission' + (n > 1 ? ' (' + n + ' in all)' : '') + '. File names: ' + (names.join(', ') || 'one per poem') + '.');
     else if (r.files === 'each') add('files', 'do', 'Save each poem in its own file' + (names.length ? ': ' + names.join(', ') : '') + '.');
     else if (r.files === 'body') add('files', 'do', 'Paste the poems into the email. No attachment.');
@@ -1573,6 +1678,10 @@
     else if (r.nameOnPages === 'yes') add('name', 'do', 'Put your name on every page. The header is the easy way.');
     else add('name', 'usual', r.blind === 'no' ? 'Your name and email in the header.' : 'Your name and email in the header, unless their page says they read blind.');
     if (r.letterIn) add('letter', 'do', { field: 'Cover letter goes in the cover letter box.', document: 'Cover letter goes on page one of the file, before the poems.', email: 'Cover letter and bio go in the email itself.', none: 'They do not want a cover letter.' }[r.letterIn]);
+    if (r.letterIn !== 'none') {
+      if (journal.editor) add('editor', 'usual', 'Your letter is addressed to ' + journal.editor + '. Check they are still on the masthead.');
+      else add('editor', 'usual', 'If the masthead names a poetry editor, save the name on this journal and the letter will use it. Otherwise "Dear Editors" is fine.');
+    }
     if (r.bioWords) {
       const b = pickBio(data.settings.kit, r.bioWords);
       if (b.text && !b.fits) add('bio', 'fix', 'Bio limit is ' + r.bioWords + ' words, and your shortest is ' + b.words + '. Trim one in your submission kit.');
@@ -1662,7 +1771,7 @@
     const sim = {};
     applyBatch(copy, dir, drafts, when, today, (d, j, ids) => {
       const warnings = !j ? ['Choose a journal.'] : !ids.length ? ['Pick at least one poem.']
-        : checkSubmission(copy, { poemIds: ids, journalId: j.id, sentDate: when, feePaid: d.feePaid }, today);
+        : checkSubmission(copy, { poemIds: ids, journalId: j.id, sentDate: when, feePaid: d.feePaid }, today, dirEntryFor(dir, j));
       if (j && j.simSubs === 'no') for (const id of ids) (sim[id] = sim[id] || []).push(j.name);
       rows.push({ ok: !!(j && ids.length), warnings, ids, journalId: j ? j.id : '' });
     });
@@ -1706,7 +1815,7 @@
     const budget = typed !== null ? typed : b.budget;
     const left = budget === null ? null : Math.max(0, round2(budget - b.counted));
     const pool = data.poems.filter((p) => (Array.isArray(opts.poemIds) ? opts.poemIds.includes(p.id) : ['ready', 'out'].includes(poemState(data, p))) && !placement(data, p.id));
-    const out = { month: ym, start, end, budget, spent: b.counted, left, prefs, picks: [], feeTotal: 0, sent: data.submissions.filter((s) => (s.sentDate || '').slice(0, 7) === ym).length, goal: 0, poems: pool.length, unknownDates: 0, more: 0 };
+    const out = { month: ym, start, end, budget, spent: b.counted, left, prefs, picks: [], feeTotal: 0, sent: data.submissions.filter((s) => (s.sentDate || '').slice(0, 7) === ym).length, goal: 0, poems: pool.length, unknownDates: 0, tooFew: 0, more: 0 };
     // The number you set is for the whole month, so what you have sent already counts toward it.
     const goal = out.goal = Math.max(0, prefs.count - out.sent);
     if (end < today || !pool.length || !goal) return out;
@@ -1730,7 +1839,13 @@
       if (mine && data.submissions.some((s) => s.journalId === mine.id && (s.status === 'pending' || (win && win.opens && s.sentDate >= win.opens) || (!win && s.sentDate && daysBetween(s.sentDate, start) < 90)))) return;
       const seen = new Set(mine ? data.submissions.filter((s) => s.journalId === mine.id).flatMap((s) => s.poemIds) : []);
       const free = pool.filter((p) => !seen.has(p.id) && !(src.simSubs === 'no' && pendingSubsFor(data, p.id).length));
-      if (!free.length) return;
+      const rules = rulesFor(mine, entry), least = minPoemsFor(mine, entry) || 1;
+      const day = win && win.opens > start ? win.opens : start;
+      const fit = {};
+      for (const p of free) fit[p.id] = poemFit(p, rules, day);
+      const able = free.filter((p) => !fit[p.id].over.length);
+      if (!able.length) return;
+      if (able.length < least) { out.tooFew++; return; }
       if (src.fee && left !== null && src.fee > left) return;
       if (prefs.freeOnly && src.fee !== 0) return;
       const exp = mine ? expectedReply(data, mine) : { days: entry.replyDays, basis: 'journal' };
@@ -1746,6 +1861,8 @@
       score += reply ? (reply <= 45 ? 2 : reply <= 100 ? 1 : reply >= 240 ? -1 : 0) : 0;
       if (entry && entry.theme) score -= 3; // only some poems will suit it
       score += src.simSubs === 'yes' ? 1 : src.simSubs === 'no' ? -2 : 0;
+      if (able.some((p) => fit[p.id].inSeason)) score += 1.5;
+      if (able.some((p) => fit[p.id].brief)) score += 0.5;
       const reasons = [];
       if (focus.length) reasons.push('Looks for ' + focus.map((k) => focusLabel(k).toLowerCase().replace(/^lgbtq\+/, 'LGBTQ+').replace('florida', 'Florida').replace('the south', 'the South').replace('asian american', 'Asian American').replace('indigenous', 'Indigenous').replace('black', 'Black').replace('latinx', 'Latinx')).join(', '));
       if (pay) reasons.push('pays ' + (pay < 1 ? '' : '$' + pay + ' or more a poem'));
@@ -1758,7 +1875,7 @@
       if (src.simSubs === 'unknown') notes.push('Check whether they take simultaneous submissions.');
       if (src.simSubs === 'no') notes.push('No simultaneous submissions, so these poems go nowhere else in this plan.');
       if (win && win.opens > today) notes.push('Opens ' + dayLabel(win.opens) + '.');
-      cands.push({ key, name, mine, entry, fee: src.fee, simSubs: src.simSubs, max: src.maxPoems, url: src.url, sendBy, opens: win && win.opens > start ? win.opens : '', closes: win ? win.closes : '', kind, score, reasons, notes, free });
+      cands.push({ key, name, mine, entry, fee: src.fee, simSubs: src.simSubs, max: src.maxPoems, url: src.url, sendBy, opens: win && win.opens > start ? win.opens : '', closes: win ? win.closes : '', kind, score, reasons, notes, free: able, fit, least, maxPages: rules.maxPages, issues: issueSeasons(rules, day) });
     };
     for (const j of data.journals) {
       const e = dirEntryFor(dir, j);
@@ -1777,8 +1894,14 @@
       if (c.fee && left !== null && round2(out.feeTotal + c.fee) > left) return false;
       let ps = c.free.filter((p) => !locked.has(p.id));
       if (c.simSubs === 'no') ps = ps.filter((p) => load[p.id] === 0);
-      if (!ps.length) return false;
-      ps = ps.slice().sort((x, y) => load[x.id] - load[y.id] || pendingSubsFor(data, x.id).length - pendingSubsFor(data, y.id).length || x.title.localeCompare(y.title)).slice(0, Math.min(prefs.perPacket, c.max || prefs.perPacket));
+      const size = Math.min(Math.max(prefs.perPacket, c.least), c.max || 99);
+      const poor = (p) => (c.fit[p.id].inSeason === false || c.fit[p.id].long ? 1 : 0); // only when there is nothing better
+      ps = ps.slice().sort((x, y) => poor(x) - poor(y) || (load[x.id] - c.fit[x.id].score) - (load[y.id] - c.fit[y.id].score) || pendingSubsFor(data, x.id).length - pendingSubsFor(data, y.id).length || x.title.localeCompare(y.title));
+      let room = c.maxPages || Infinity;
+      ps = ps.filter((p) => { if ((p.pages || 0) > room) return false; room -= p.pages || 0; return true; }).slice(0, size);
+      if (!ps.length || ps.length < c.least) return false;
+      const good = ps.filter((p) => c.fit[p.id].inSeason);
+      if (good.length) c.reasons.push('reading for ' + c.issues.join(' and ') + ' issues, which suits ' + titleList(good.map((p) => p.title)));
       for (const p of ps) { load[p.id]++; if (c.simSubs === 'no') locked.add(p.id); }
       taken.add(c.key);
       out.feeTotal = round2(out.feeTotal + (c.fee || 0));
@@ -1815,7 +1938,7 @@
     const raw = String(text || '').replace(/\s+/g, ' ').slice(0, 200000);
     const t = raw.toLowerCase();
     const found = [];
-    const out = { name: '', windows: [], yearRound: false, fee: null, maxPoems: null, simSubs: 'unknown', pays: 'unknown', paysNote: '', reprints: 'unknown', replyDays: null, found };
+    const out = { name: '', windows: [], yearRound: false, fee: null, maxPoems: null, minPoems: null, simSubs: 'unknown', pays: 'unknown', paysNote: '', reprints: 'unknown', replyDays: null, found };
     // Name: the page title before " | " or " - ", without words like "Submissions".
     const nm = String(title || '').split(/\s[|\u2013\u2014-]\s|:\s/).map((s) => s.replace(/\b(submissions?|submission guidelines|guidelines|submit|home)\b/gi, '').trim()).filter((s) => s.length > 1);
     if (nm.length) out.name = nm.sort((a, b) => a.length - b.length)[0].slice(0, 120);
@@ -1857,7 +1980,7 @@
       t.match(new RegExp('(?:submit|send)\\s+' + w + '\\s+(?:\\w+\\s+){0,2}poems?'));
     if (pm) {
       const nums = pm.slice(1).filter(Boolean).map(numWord).filter((n) => n && n <= 30);
-      if (nums.length) { out.maxPoems = Math.max.apply(null, nums); found.push('poems per submission'); }
+      if (nums.length) { out.maxPoems = Math.max.apply(null, nums); if (nums.length > 1 && Math.min.apply(null, nums) > 1) out.minPoems = Math.min.apply(null, nums); found.push('poems per submission'); }
     }
 
     // Simultaneous submissions.
@@ -1938,7 +2061,7 @@
   // Fill a journal from what parseGuidelines found (for the journal form, before you save).
   function journalFromGuidelines(g, url, today) {
     const e = normalizeDirEntry({ id: 'x', name: g.name || 'New journal', url, windows: g.windows.map((w) => [w.opens, w.closes]), yearRound: g.yearRound,
-      fee: g.fee, maxPoems: g.maxPoems, simSubs: g.simSubs, pays: g.pays, paysNote: g.paysNote, reprints: g.reprints, replyDays: g.replyDays });
+      fee: g.fee, maxPoems: g.maxPoems, minPoems: g.minPoems, simSubs: g.simSubs, pays: g.pays, paysNote: g.paysNote, reprints: g.reprints, replyDays: g.replyDays });
     const j = dirToJournal(e, today, '');
     j.dirId = '';
     j.checked = today;
@@ -2275,6 +2398,7 @@
     VIA, SPACINGS, FILE_RULES, LETTER_PLACES, FILE_TYPES, normalizeRules, hasRules, rulesFor, rulesInWords, limitsInWords, dirEntryFor, periodText,
     DEFAULT_LETTER, LETTER_FIELDS, normalizeKit, kitReady, saveKit, pickBio, wordCount, titleList, buildLetter, fileNames, outElsewhere, sendChecklist,
     withdrawals, withdrawNote, markWithdrawn, checkBatch, logBatch, planMonth, planDefaultMonth, normalizePlanPrefs, savePlanPrefs,
+    SEASONS, minPoemsFor, issueSeasons, poemFit, groupById, saveGroup, removeGroup, groupReport,
     checkSubmission, upcomingDeadlines, windowAlerts, openNow, staleSubmissions, stats,
     journalStats, responseBuckets, spend,
     snapshot, restoreSnapshot, restoreBackup, createHistory, historyRecord, historyUndo, historyRedo,

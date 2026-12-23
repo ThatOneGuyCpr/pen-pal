@@ -89,3 +89,22 @@ final class BridgeTests13: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(b.json(SendHelp.self, "sendHelp", help), b.lastError ?? "").letter.isEmpty)
     }
 }
+
+/// 1.4: groups, and the new fields on poems and journals.
+@MainActor
+final class BridgeTests14: XCTestCase {
+    func testGroupsDecode() throws {
+        let b = Bridge()
+        XCTAssertNotNil(b.json(Meta.self, "load", BridgeTests.doc))
+        let today = "2026-11-24"
+        let poems = try XCTUnwrap(b.json([PoemChoice].self, "groupPoems"), b.lastError ?? "")
+        let r = try XCTUnwrap(b.json(SaveResult.self, "saveGroup", jsonText(GroupForm(name: "Sea", poemIds: poems.map(\.id)))), b.lastError ?? "")
+        XCTAssertEqual(r.error, "")
+        XCTAssertEqual(b.json([GroupRow].self, "groups", today)?.count, 1, b.lastError ?? "")
+        XCTAssertNotNil(b.json(GroupDetail.self, "group", r.id, today), b.lastError ?? "")
+        XCTAssertNotNil(b.json(PoemDetail.self, "poem", poems[0].id, today), b.lastError ?? "")
+        XCTAssertNotNil(b.json(JForm.self, "blankJournal"), b.lastError ?? "")
+        let ask = PlanAsk(poemIds: poems.map(\.id), group: "on")
+        XCTAssertNotNil(b.json(PlanModel.self, "planModel", jsonText(ask), today), b.lastError ?? "")
+    }
+}

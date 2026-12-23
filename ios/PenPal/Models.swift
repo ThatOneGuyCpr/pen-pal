@@ -135,6 +135,9 @@ struct JForm: Codable, Equatable {
     var reprints: String
     var fee: String
     var maxPoems: String
+    var minPoems: String
+    var editor: String
+    var why: String
     var simSubs: String
     var notes: String
     var extra: String
@@ -286,6 +289,9 @@ struct PoemDetail: Decodable {
     var title: String
     var status: String
     var notes: String
+    var lines: String
+    var pages: String
+    var seasons: [String]
     var state: String
     var label: String
     var history: [PoemHistory]
@@ -487,6 +493,8 @@ struct JRules: Codable, Equatable {
     var maxPages = ""
     var pagesPerPoem = ""
     var maxLines = ""
+    var short = "unknown"
+    var issues = ""
     var withdraw = ""
     var other = ""
 }
@@ -515,6 +523,7 @@ struct SendHelp: Decodable {
     var titles: String
     var simultaneous: Bool
     var noSim: Bool
+    var whyText: String
     var missing: String
 }
 
@@ -584,6 +593,8 @@ struct PlanAsk: Encodable {
     var budget = ""
     var poemIds: [String]?
     var skip: [String] = []
+    /// Set while planning with one group: its poems go out together.
+    var group = ""
 }
 
 struct PlanModel: Decodable {
@@ -623,3 +634,42 @@ struct PlanPick: Decodable, Identifiable {
     var openNow: Bool
     var id: String { key }
 }
+
+// MARK: - 1.4: groups
+
+struct GroupRow: Decodable, Identifiable {
+    var id: String
+    var name: String
+    var titles: String
+    var line: String
+    /// The ones still free to send.
+    var poemIds: [String]
+}
+
+struct GroupPlace: Decodable, Identifiable {
+    var id: String
+    var name: String
+    var titles: String
+    var line: String
+}
+
+struct GroupDetail: Decodable {
+    var id: String
+    var name: String
+    var notes: String
+    var allIds: [String]
+    var poemIds: [String]
+    var titles: String
+    var note: String
+    var out: [GroupPlace]
+    var past: [GroupPlace]
+}
+
+struct GroupForm: Encodable, Identifiable {
+    var id = ""
+    var name = ""
+    var poemIds: [String] = []
+    var notes = ""
+}
+
+struct GroupRoute: Hashable { let id: String }

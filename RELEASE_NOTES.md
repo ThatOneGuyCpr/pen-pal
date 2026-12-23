@@ -1,3 +1,15 @@
+Pen Pal 2.8.0
+
+New:
+- Fewest poems: a journal can have a minimum as well as a maximum. The checklist, the warnings and Plan the month all go by it. The directory has minimums for 31 journals.
+- The editor's name: add it to a journal and your cover letter greets them by name. Without one it says "Dear Editors of" and the journal, as before.
+- Why this journal: a line or two saved on the journal. Tick the box when you send and it goes in the letter.
+- Length and season on each poem (lines, pages, spring to winter). Pen Pal warns you when a poem is over a journal's limit or out of season for the issue they're reading for, and Plan the month picks around it. Only titles, numbers and notes are stored, never the poem.
+- Groups: save a few poems that go out together. Send the group, plan a month with it, and see everywhere it is or has been.
+- Whale Road Review's entry now has what its editor says she wants, and which issues each reading period feeds.
+
+Update your iPhone too (Pen Pal for iPhone 1.4.0). An older copy on either device can drop the new "prefers short poems" and "issues" details when it saves.
+
 Pen Pal 2.7.0
 
 New:

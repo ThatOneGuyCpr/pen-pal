@@ -1,3 +1,15 @@
+Pen Pal for iPhone 1.4.0
+
+New:
+- Groups (Poems): save a few poems that go out together, send them in one go, and see everywhere they are. Send poems, Log several and Plan the month all have Use a group.
+- Lines, pages and season on each poem, checked against what the journal takes.
+- Fewest poems, the editor's name and why this journal on each journal. The letter greets the editor by name, and a switch adds your reason.
+
+Fixed:
+- In Send poems, changing the journal no longer clears the poems you picked.
+
+Update: download PenPal.ipa and open it in LiveContainer. Your data is in iCloud and isn't touched. Update your PCs to 2.8.0 as well.
+
 Pen Pal for iPhone 1.3.0
 
 New:

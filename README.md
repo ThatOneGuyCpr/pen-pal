@@ -58,6 +58,12 @@ For anything not in the directory, **Add from a link** reads a journal's guideli
 
 Fill in **Submission kit** once: the name you publish under, email, handles, a short, standard and long bio, and a cover letter. Words in braces, like `{titles}` or `{journal}`, are filled in for each submission. The standard bio is used unless a journal sets a word limit; then Pen Pal picks the longest one that fits. The kit is saved in your own data file and syncs with it. Poems are never stored.
 
+## Groups
+
+Save three or four poems that belong together as a group (**Poems**, **New group**). **Send out** fills in the send form with all of them, **Where it is** lists every journal that has the group or part of it, and **Plan the month with it** finds places for it. Poems already accepted somewhere are left out when you send.
+
+A poem can also have its lines, pages and season. Pen Pal checks those against each journal's limits and, where the journal's issue seasons are known, the issue they are reading for. On a journal you can note the fewest poems they want, the editor to address, and why you chose it.
+
 ## Plan the month
 
 Choose the month, how many submissions you want to make, how many poems go in each, and a budget (your monthly fee budget is used if you leave it blank). Pen Pal suggests journals that are open that month, haven't seen those poems and fit the money you have left. About a quarter are long shots and a quarter answer quickly, when there are enough of each. Submissions you've already sent that month count toward the number. **Not this one** swaps a journal out, **Send** opens the send form, and **Log these as sent** fills in Log several. Journals with unconfirmed reading dates are left out, and the page says how many.

@@ -31,7 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 
 APP_NAME = "Pen Pal"
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.8.0"
 
 
 def frozen():
@@ -103,12 +103,12 @@ def _use_folder(folder):
 
 LOCK = threading.Lock()
 LISTS = ("poems", "journals", "submissions")
-OPTIONAL_LISTS = ("manuscripts", "entries")  # added later; older files do not have them
+OPTIONAL_LISTS = ("manuscripts", "entries", "groups")  # added later; older files do not have them
 MIRROR = {"ok": None, "when": "", "error": ""}  # result of the last copy to the second folder
 
 
 def empty_data():
-    return {"rev": 0, "poems": [], "journals": [], "submissions": [], "manuscripts": [], "entries": [], "settings": {}}
+    return {"rev": 0, "poems": [], "journals": [], "submissions": [], "manuscripts": [], "entries": [], "groups": [], "settings": {}}
 
 
 def load_data(path=None):

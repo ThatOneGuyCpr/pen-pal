@@ -18,7 +18,7 @@
     findQuery: '', findSel: '', findPoem: '', findMore: false, find: L.normalizeFindOpts({ when: 'soon' }),
     budgetMonth: L.todayLocal().slice(0, 7),
     kitDraft: null, // what is typed on Submission kit and not saved yet
-    planMonth: '', planPoems: null, planSkip: [], planBudget: '',
+    planMonth: '', planPoems: null, planGroup: '', planSkip: [], planBudget: '',
   };
 
   const $ = (s, r) => (r || document).querySelector(s);
@@ -442,6 +442,56 @@
     }
     return esc(main) + (rejected.length ? '<div class="sub">Declined by ' + esc(rejected.join(', ')) + '</div>' : '');
   }
+  const poemSize = (p) => [p.lines ? plural(p.lines, 'line') : '', p.pages ? plural(p.pages, 'page') : '', p.seasons.join(', ')].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
+  function groupsCard() {
+    const t = today();
+    if (data.poems.length < 2) return '';
+    const list = data.groups.slice().sort((a, b) => a.name.localeCompare(b.name));
+    return '<section class="card" id="groups"><div class="cardhead"><h3 style="margin:0">Groups</h3><span class="sub">poems you send out together</span><span class="grow"></span><button class="small" data-act="group-new">New group</button></div>' +
+      (list.length ? list.map((g) => {
+        const r = L.groupReport(data, g.id, t);
+        const placed = r.poems.length - r.free.length;
+        return '<div class="grouprow"><div><b>' + esc(g.name) + '</b> ' + (r.out.length ? chip('blue', 'Out at ' + r.out.length) : chip('plain', 'Not out')) + (placed ? ' ' + chip('muted', placed + ' placed') : '') +
+          '<div class="sub">' + esc(r.poems.map((p) => p.title).join(', ') || 'Its poems were deleted') + '</div></div><div class="btnrow">' +
+          (r.free.length ? '<button class="small" data-act="group-send" data-id="' + esc(g.id) + '">Send out</button>' : '') + '<button class="small" data-act="group-open" data-id="' + esc(g.id) + '">Where it is</button><button class="small" data-act="group-edit" data-id="' + esc(g.id) + '">Edit</button></div></div>';
+      }).join('') : '<p class="sub" style="margin:0">Save three or four poems as a group, then send the whole set in one go and see everywhere it is out.</p>') + '</section>';
+  }
+  function groupEditDialog(id) {
+    const g = id ? L.groupById(data, id) : { id: '', name: '', poemIds: [], notes: '' };
+    if (!g) return;
+    const poems = data.poems.filter((p) => g.poemIds.includes(p.id) || L.poemState(data, p) !== 'published').sort((a, b) => a.title.localeCompare(b.title));
+    openDialog('<h2>' + (id ? 'Edit group' : 'New group') + '</h2><label>Name<input name="name" required maxlength="120" placeholder="Family poems" value="' + esc(g.name) + '"></label>' +
+      '<fieldset><legend>Poems (three to five suits most journals)</legend>' + poems.map((p) => '<label class="check"><input type="checkbox" name="poem" value="' + esc(p.id) + '"' + (g.poemIds.includes(p.id) ? ' checked' : '') + '> ' + esc(p.title) + (poemSize(p) ? ' <span class="sub">' + esc(poemSize(p)) + '</span>' : '') + '</label>').join('') + '</fieldset>' +
+      '<label>Notes<textarea name="notes" rows="2" maxlength="2000">' + esc(g.notes) + '</textarea></label>' + actionsHtml({ del: !!id }),
+      (fd, action, form) => {
+        if (action === 'delete') {
+          if (!confirm('Delete the group ' + q(g.name) + '? Its poems and their history stay.')) return false;
+          L.removeGroup(data, id);
+          return commit('Deleted a group');
+        }
+        const r = L.saveGroup(data, { id: id || undefined, name: String(fd.get('name')), poemIds: fd.getAll('poem'), notes: String(fd.get('notes')) });
+        if (r.error) return setErr(form, r.error);
+        commit('Saved a group');
+      }, (form) => $('[name=name]', form).focus());
+  }
+  function groupDialog(id) {
+    const r = L.groupReport(data, id, today());
+    if (!r) return;
+    const row = (x) => '<tr><td><b>' + esc(x.journal ? x.journal.name : '(deleted journal)') + '</b><div class="sub">' + esc(x.whole ? 'The whole group' : titlesOf(x.ids)) + '</div></td><td>' + (x.sub.sentDate ? fmtDate(x.sub.sentDate) : '') + '</td><td>' +
+      (x.waiting.length ? (x.days === 0 ? 'Sent today' : 'Waiting' + (x.days !== null ? ', ' + plural(x.days, 'day') : '')) : x.taken.length ? 'Took ' + esc(titlesOf(x.taken)) : esc({ rejected: 'Declined', withdrawn: 'Withdrawn', accepted: 'Took others' }[x.sub.status] || 'Withdrawn')) + '</td></tr>';
+    const table = (rows) => '<table class="mini"><tbody>' + rows.map(row).join('') + '</tbody></table>';
+    const placed = r.poems.filter((p) => !r.free.includes(p));
+    openDialog('<h2>' + esc(r.group.name) + '</h2><p style="margin:0 0 6px">' + esc(r.poems.map((p) => q(p.title)).join(', ')) + '</p>' +
+      '<p class="sub">' + (r.pages ? 'About ' + plural(r.pages, 'page') + (r.unsized ? ', not counting ' + r.unsized + ' with no length noted' : '') + '. ' : '') + (placed.length ? esc(placed.map((p) => q(p.title)).join(', ')) + (placed.length === 1 ? ' is' : ' are') + ' already placed and will be left out when you send the group.' : '') + '</p>' +
+      (r.group.notes ? '<p>' + esc(r.group.notes) + '</p>' : '') +
+      '<h3>Out now</h3>' + (r.out.length ? table(r.out) : '<p class="sub">Nowhere right now.</p>') + (r.past.length ? '<h3>Before</h3>' + table(r.past) : '') +
+      '<div class="actions">' + (r.free.length ? '<button type="button" data-act="group-plan" data-id="' + esc(id) + '">Plan the month with it</button><button type="button" data-act="group-send" data-id="' + esc(id) + '">Send out</button>' : '') + '<span class="grow"></span><button class="primary" type="button" data-close>Close</button></div>', null);
+  }
+  // Pick a whole group where poems are chosen. Placed poems are left out.
+  const usableGroups = () => data.groups.map((g) => ({ g, ids: L.groupReport(data, g.id, today()).free.map((p) => p.id) })).filter((x) => x.ids.length).sort((a, b) => a.g.name.localeCompare(b.g.name));
+  const groupPicker = () => { const l = usableGroups(); return l.length ? '<div class="btnrow grouppick"><span class="sub">Use a group:</span>' + l.map((x) => '<button type="button" class="small" data-usegroup="' + esc(x.g.id) + '">' + esc(x.g.name) + '</button>').join('') + '</div>' : ''; };
+  const groupIds = (id) => (usableGroups().find((x) => x.g.id === id) || { ids: [] }).ids;
+
   function viewPoems() {
     const rows = data.poems
       .map((p) => ({ p, state: L.poemState(data, p) }))
@@ -453,13 +503,13 @@
         .map((o) => '<option value="' + o[0] + '"' + (ui.poemFilter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
       '<input id="poemQuery" type="search" placeholder="Search titles" aria-label="Search titles" value="' + esc(ui.poemQuery) + '" style="width:12rem">' +
       '<button data-act="bulk-poems">Add several</button><button class="primary" data-act="add-poem">Add poem</button></div>' +
-      '<p class="hint">Titles and notes only. Keep the poems themselves wherever you already store them.</p>';
+      '<p class="hint">Titles and notes only. Keep the poems themselves wherever you already store them.</p>' + groupsCard();
     if (!rows.length) {
       return html + '<div class="empty">' + (data.poems.length ? 'No poems match that filter.' : 'No poems yet. Add your titles to get started.') + '</div>';
     }
     html += '<table><thead><tr><th>Title</th><th>Status</th><th>Where</th><th>Notes</th><th></th></tr></thead><tbody>' +
       rows.map(({ p, state }) =>
-        '<tr><td><b>' + esc(p.title) + '</b></td><td>' + chip(state, POEM_LABEL[state]) + '</td><td>' + poemWhere(p, state) + '</td><td class="sub">' + esc(p.notes) + '</td><td class="nowrap"><div class="btnrow">' +
+        '<tr><td><b>' + esc(p.title) + '</b></td><td>' + chip(state, POEM_LABEL[state]) + '</td><td>' + poemWhere(p, state) + '</td><td class="sub">' + (poemSize(p) ? '<div>' + esc(poemSize(p)) + '</div>' : '') + esc(p.notes) + '</td><td class="nowrap"><div class="btnrow">' +
         (state === 'published' ? '' : '<button class="small" data-act="new-sub" data-poem="' + esc(p.id) + '">Send out</button>') +
         (state === 'published' ? '' : '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">Where can it go?</button>') +
         '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">History</button>' +
@@ -567,7 +617,7 @@
       '<p style="margin:12px 0 6px;font-size:14px;color:var(--ink2)">' + esc(e.note) + '</p>' +
       (limits.length ? '<p style="margin:0 0 8px">' + limits.map((x) => chip('blue', x)).join(' ') + '</p>' : '') +
       '<div class="facts">' +
-      [['Reading period', period], ['Fee', feeText(e.fee) + (e.feeNote ? '. ' + e.feeNote : '')], ['Poems per submission', e.maxPoems ? 'Up to ' + e.maxPoems : 'Not stated'],
+      [['Reading period', period], ['Fee', feeText(e.fee) + (e.feeNote ? '. ' + e.feeNote : '')], ['Poems per submission', e.maxPoems ? (e.minPoems > 1 ? e.minPoems + ' to ' : 'Up to ') + e.maxPoems : 'Not stated'],
         ['Simultaneous', YN_TEXT[e.simSubs]], ['Pays', payText(e)],
         ['Reprints', YN_TEXT[e.reprints]], ['Usual reply', e.replyDays ? 'About ' + e.replyDays + ' days' : 'Not stated'], ['Right now', stateChip(r.state)]]
         .map(([k, v]) => '<div class="fact"><b>' + k + '</b><span>' + (k === 'Right now' ? v : esc(v)) + '</span></div>').join('') + '</div>' +
@@ -659,7 +709,7 @@
   function currentPlan() {
     const t = today();
     if (ui.planMonth < t.slice(0, 7)) ui.planMonth = L.planDefaultMonth(t);
-    return L.planMonth(data, dir, { month: ui.planMonth, budget: ui.planBudget === '' ? undefined : ui.planBudget, poemIds: ui.planPoems || undefined, skip: ui.planSkip }, t);
+    return L.planMonth(data, dir, { month: ui.planMonth, budget: ui.planBudget === '' ? undefined : ui.planBudget, poemIds: ui.planPoems || undefined, skip: ui.planSkip, ...(ui.planGroup && ui.planPoems ? { perPacket: ui.planPoems.length } : {}) }, t);
   }
   function viewPlan() {
     const t = today();
@@ -677,7 +727,7 @@
       '<label>Poems in each<input id="planPacket" type="number" min="1" max="10" value="' + pr.perPacket + '"></label>' +
       '<label>Fee budget ($)<input id="planBudget" type="number" min="0" step="1" placeholder="' + (set === null ? 'No limit' : set + ' (your budget)') + '" value="' + esc(ui.planBudget) + '"></label></div>' +
       '<label class="check"><input id="planFree" type="checkbox"' + (pr.freeOnly ? ' checked' : '') + '> Only journals that are free to submit to</label>' +
-      '<details class="morefilters"><summary>Poems to send <span class="count">' + poems.filter((x) => using.has(x.id)).length + '</span></summary><div class="btnrow" style="margin-top:10px">' +
+      '<details class="morefilters"><summary>Poems to send <span class="count">' + poems.filter((x) => using.has(x.id)).length + '</span></summary>' + (usableGroups().length ? '<div class="btnrow grouppick" style="margin-top:10px"><span class="sub">Use a group:</span>' + usableGroups().map((x) => '<button class="small" data-act="group-plan" data-id="' + esc(x.g.id) + '" aria-pressed="' + (ui.planGroup === x.g.id) + '">' + esc(x.g.name) + '</button>').join('') + (ui.planPoems ? '<button class="link" data-act="plan-allpoems">All ready poems</button>' : '') + '</div>' : '') + '<div class="btnrow" style="margin-top:10px">' +
       (poems.length ? poems.map((x) => '<button class="toggle" data-act="plan-poem" data-id="' + esc(x.id) + '" aria-pressed="' + using.has(x.id) + '">' + esc(x.title) + '</button>').join('') : '<span class="sub">Add your poem titles on the Poems tab first.</span>') + '</div></details>' +
       '<details class="morefilters"' + (pr.focus.length ? '' : ' open') + '><summary>Favor journals looking for' + (pr.focus.length ? ' <span class="count">' + pr.focus.length + '</span>' : '') + '</summary><div class="btnrow" style="margin-top:10px">' +
       L.FOCUS.map(([k, label]) => '<button class="toggle" data-act="plan-focus" data-key="' + k + '" aria-pressed="' + pr.focus.includes(k) + '">' + esc(label) + '</button>').join('') + '</div>' +
@@ -695,7 +745,7 @@
         '<div class="btnrow" style="margin-top:8px">' + (x.opens && x.opens > t ? '' : sbtn('Send', 'plan-send', attr('key', x.key), true)) + sbtn('Not this one', 'plan-skip', attr('key', x.key)) +
         (safeUrl(x.url) ? '<a class="btn small quiet" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div></div></li>';
     }).join('') + '</ul>' +
-      '<p class="sub" style="margin:12px 0 0">' + (p.more ? p.more + ' more could work. ' : '') + (p.unknownDates ? p.unknownDates + ' were left out because their reading dates are not confirmed. ' : '') +
+      '<p class="sub" style="margin:12px 0 0">' + (p.more ? p.more + ' more could work. ' : '') + (p.unknownDates ? p.unknownDates + ' were left out because their reading dates are not confirmed. ' : '') + (p.tooFew ? p.tooFew + (p.tooFew === 1 ? ' wants' : ' want') + ' more poems than you have free for them. ' : '') +
       (ui.planSkip.length ? '<button class="link" data-act="plan-unskip">Bring back the ' + ui.planSkip.length + ' you passed on</button>' : '') + '</p></section>';
     return html + '<p class="hint" style="margin-top:-8px">Pen Pal mixes a few long shots with places that answer fast, stays inside your budget and spreads your poems around. Nothing is sent or logged until you say so.</p>' +
       '<div class="plan"><div>' + left + '</div><div>' + list + '</div></div>';
@@ -1196,7 +1246,7 @@
           (L.isRecurring(j) ? '<br>Repeats every year' + (j.extraWindows.length ? '. Also ' + esc(L.windowsText(j.extraWindows)) : '') : '') +
           (j.dirId ? '<br>From the directory' + (j.checked ? ', checked ' + fmtDate(j.checked) : '') : '') + '</div></td>' +
           '<td>' + (j.fee === null ? '' : j.fee === 0 ? 'Free' : money(j.fee)) + '</td>' +
-          '<td class="sub">' + (j.maxPoems ? 'Up to ' + j.maxPoems + ' poems<br>' : '') + 'Simultaneous: ' + ({ yes: 'yes', no: 'no', unknown: 'not sure' }[j.simSubs]) + '</td>' +
+          '<td class="sub">' + (j.maxPoems ? (L.minPoemsFor(j, L.dirEntryFor(dir, j)) ? L.minPoemsFor(j, L.dirEntryFor(dir, j)) + ' to ' : 'Up to ') + j.maxPoems + ' poems<br>' : '') + 'Simultaneous: ' + ({ yes: 'yes', no: 'no', unknown: 'not sure' }[j.simSubs]) + '</td>' +
           '<td class="num">' + n + '</td><td class="nowrap"><div class="btnrow">' + (j.alwaysOpen ? '' : bellButton(j)) + '<button class="small" data-act="new-sub" data-journal="' + esc(j.id) + '">Send poems</button>' +
           '<button class="small" data-act="edit-journal" data-id="' + esc(j.id) + '">Edit</button></div></td></tr>';
       }).join('') + '</tbody></table>';
@@ -1299,7 +1349,7 @@
 
   // ---------------------------------------------------------------- dialogs
   function poemDialog(id) {
-    const p = id ? L.poemById(data, id) : { title: '', status: 'draft', publishedWhere: '', publishedDate: '', notes: '' };
+    const p = id ? L.poemById(data, id) : { title: '', status: 'draft', publishedWhere: '', publishedDate: '', notes: '', lines: null, pages: null, seasons: [] };
     if (!p) return;
     const pl = id ? L.placement(data, id) : null;
     openDialog(
@@ -1310,6 +1360,9 @@
         : '<label>Status<select name="status"><option value="draft">Draft</option><option value="ready">Ready to send</option><option value="published">Already published (before you started tracking)</option></select></label>' +
           '<div id="pubFields"><div class="row2"><label>Published in<input name="publishedWhere" maxlength="300" value="' + esc(p.publishedWhere) + '"></label>' +
           '<label>When<input name="publishedDate" maxlength="60" placeholder="2024" value="' + esc(p.publishedDate) + '"></label></div></div>') +
+      '<div class="row2"><label>Lines<input type="number" name="lines" min="1" max="9999" step="1" value="' + (p.lines || '') + '"></label><label>Pages<input type="number" name="pages" min="1" max="999" step="1" value="' + (p.pages || '') + '"></label></div>' +
+      '<fieldset><legend>Season, if it has one</legend><div class="btnrow" style="gap:14px">' + L.SEASONS.map((x) => '<label class="check" style="margin:0"><input type="checkbox" name="season" value="' + x + '"' + (p.seasons.includes(x) ? ' checked' : '') + '> ' + x[0].toUpperCase() + x.slice(1) + '</label>').join('') + '</div></fieldset>' +
+      '<p class="hint" style="margin-top:-6px">Optional. Used to check journals\' limits and match poems to the right issue.</p>' +
       '<label>Notes<textarea name="notes" rows="3" maxlength="5000">' + esc(p.notes) + '</textarea></label>' +
       actionsHtml({ del: !!id }),
       (fd, action, form) => {
@@ -1323,7 +1376,7 @@
         if (!title) return setErr(form, 'Please enter a title.');
         const dup = data.poems.find((x) => x.id !== id && x.title.toLowerCase() === title.toLowerCase());
         if (dup && !confirm('You already have a poem called ' + q(dup.title) + '. Save anyway?')) return false;
-        const fields = { title, notes: String(fd.get('notes')) };
+        const fields = { title, notes: String(fd.get('notes')), lines: fd.get('lines'), pages: fd.get('pages'), seasons: fd.getAll('season') };
         if (!(pl && pl.kind === 'submission')) {
           fields.status = fd.get('status');
           fields.publishedWhere = String(fd.get('publishedWhere') || '');
@@ -1384,12 +1437,14 @@
       '<label class="check"><input type="checkbox" name="notify"' + (j.notify ? ' checked' : '') + '> Remind me before the reading period opens and closes</label>' +
       '<label id="extraField">Other yearly windows (optional)<input name="extra" placeholder="Jan 15 to Mar 1; Jul 1 to Jul 31" value="' + esc(L.windowsText(j.extraWindows)) + '"></label>' +
       '<div class="row2"><label>Fee in dollars (0 if free)<input type="number" name="fee" min="0" step="0.01" value="' + (j.fee === null ? '' : j.fee) + '"></label>' +
-      '<label>Most poems per submission<input type="number" name="maxPoems" min="1" step="1" value="' + (j.maxPoems === null ? '' : j.maxPoems) + '"></label></div>' +
+      '<label>Poems per submission<div class="folderrow"><input type="number" name="minPoems" min="1" step="1" aria-label="Fewest poems per submission" placeholder="' + (L.minPoemsFor(null, L.dirEntryFor(dir, j)) || 'Fewest') + '" value="' + (j.minPoems || '') + '"><span class="sub">to</span><input type="number" name="maxPoems" min="1" step="1" aria-label="Most poems per submission" placeholder="Most" value="' + (j.maxPoems === null ? '' : j.maxPoems) + '"></div></label></div>' +
       '<div class="row2"><label>Simultaneous submissions allowed?<select name="simSubs"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label>' +
       '<label>Usual reply time (days)<input type="number" name="replyDays" min="1" step="1" placeholder="Used for follow-up reminders" value="' + (j.replyDays === null ? '' : j.replyDays) + '"></label></div>' +
       '<div class="row2"><label>Pays writers?<select name="pays"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label>' +
       '<label>Takes reprints?<select name="reprints"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label></div>' +
-      '<label>Notes<textarea name="notes" rows="3" maxlength="5000" placeholder="Rights, typical response time, editor names">' + esc(j.notes) + '</textarea></label>' +
+      '<label>Editor to address<input name="editor" maxlength="200" placeholder="From their masthead. Used in your letter" value="' + esc(j.editor) + '"></label>' +
+      '<label>Why this journal<textarea name="why" rows="2" maxlength="1000" placeholder="A poet you found there, or a piece you liked">' + esc(j.why) + '</textarea></label><p class="hint" style="margin-top:-8px">For you. You can add it to a cover letter when you send, so write it the way you would say it to them.</p>' +
+      '<label>Notes<textarea name="notes" rows="3" maxlength="5000" placeholder="Rights, typical response time">' + esc(j.notes) + '</textarea></label>' +
       rulesFields(j, L.dirEntryFor(dir, j)) +
       actionsHtml({ del: !!id }),
       (fd, action, form) => {
@@ -1403,6 +1458,7 @@
         if (!name) return setErr(form, 'Please enter a name.');
         const opens = String(fd.get('opens')), closes = String(fd.get('closes'));
         if (opens && closes && closes < opens) return setErr(form, 'The close date is before the open date.');
+        if (fd.get('minPoems') && fd.get('maxPoems') && Number(fd.get('minPoems')) > Number(fd.get('maxPoems'))) return setErr(form, 'The fewest poems is more than the most.');
         const alwaysOpen = !!fd.get('alwaysOpen');
         const repeat = fd.get('repeat') && !alwaysOpen ? 'yearly' : 'none';
         if (repeat === 'yearly' && !(opens && closes)) return setErr(form, 'To repeat every year, fill in both the open and close dates.');
@@ -1411,7 +1467,7 @@
         let url = String(fd.get('url')).trim();
         if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
         const fields = { name, url, opens: alwaysOpen ? '' : opens, closes: alwaysOpen ? '' : closes, repeat, alwaysOpen, notify: !!fd.get('notify'), extraWindows: repeat === 'yearly' ? ex.windows : [],
-          replyDays: fd.get('replyDays'), pays: fd.get('pays'), reprints: fd.get('reprints'), fee: fd.get('fee'), maxPoems: fd.get('maxPoems'), simSubs: fd.get('simSubs'), notes: String(fd.get('notes')), rules: readRules(fd) };
+          replyDays: fd.get('replyDays'), pays: fd.get('pays'), reprints: fd.get('reprints'), fee: fd.get('fee'), maxPoems: fd.get('maxPoems'), minPoems: fd.get('minPoems'), editor: String(fd.get('editor')), why: String(fd.get('why')), simSubs: fd.get('simSubs'), notes: String(fd.get('notes')), rules: readRules(fd) };
         if (id) Object.assign(j, L.normalizeJournal(Object.assign({}, j, fields)));
         else data.journals.push(L.normalizeJournal(Object.assign({ id: L.uid(), checked: preset ? preset.checked : '' }, fields)));
         commit('Saved a journal');
@@ -1454,11 +1510,12 @@
       '<div class="row2">' + yn('blind', 'Reads blind (no names)?') + yn('nameOnPages', 'Name on every page?') + '</div>' +
       '<div class="row2">' + inp('bioWords', 'Bio limit (words)', '', 1) + inp('maxPages', 'Most pages in all', '', 1) + '</div>' +
       '<div class="row2">' + inp('pagesPerPoem', 'Most pages per poem', '', 1) + inp('maxLines', 'Most lines per poem', '', 1) + '</div>' +
+      '<div class="row2">' + yn('short', 'Prefers short poems?') + inp('issues', 'Which issues each period is for', 'Jun: fall, winter; Dec: spring, summer') + '</div>' +
       inp('withdraw', 'How to withdraw a poem') + inp('other', 'Anything else they ask for') + '</details>';
   }
   function readRules(fd) {
     const r = { types: fd.getAll('r_types') };
-    for (const k of ['via', 'sendTo', 'subject', 'letterIn', 'font', 'size', 'spacing', 'files', 'blind', 'nameOnPages', 'bioWords', 'maxPages', 'pagesPerPoem', 'maxLines', 'withdraw', 'other']) r[k] = String(fd.get('r_' + k) || '');
+    for (const k of ['via', 'sendTo', 'subject', 'letterIn', 'font', 'size', 'spacing', 'files', 'blind', 'nameOnPages', 'bioWords', 'maxPages', 'pagesPerPoem', 'maxLines', 'short', 'issues', 'withdraw', 'other']) r[k] = String(fd.get('r_' + k) || '');
     return L.normalizeRules(r);
   }
 
@@ -1476,7 +1533,7 @@
       '<h2>' + (existing ? 'Edit submission' : 'Send poems') + '</h2>' + (existing ? '' : '<div class="sendgrid"><div>') +
       '<label>Journal<select name="journalId" required><option value="">Choose a journal…</option>' +
       data.journals.slice().sort((a, b) => a.name.localeCompare(b.name)).map((j) => '<option value="' + esc(j.id) + '">' + esc(j.name) + '</option>').join('') + '</select></label>' +
-      '<fieldset><legend>Poems sent</legend>' +
+      '<fieldset><legend>Poems sent</legend>' + groupPicker() +
       poems.map(({ p, state }) => '<label class="check"><input type="checkbox" name="poem" value="' + esc(p.id) + '"' + (s.poemIds.includes(p.id) ? ' checked' : '') + '> ' + esc(p.title) + ' ' + chip(state, POEM_LABEL[state]) + '</label>').join('') + '</fieldset>' +
       '<div class="row2"><label>Date sent<input type="date" name="sentDate" required value="' + esc(s.sentDate) + '"></label>' +
       '<label>Fee paid ($)<input type="number" name="feePaid" min="0" step="0.01" value="' + (s.feePaid === null || s.feePaid === undefined ? '' : s.feePaid) + '"></label></div>' +
@@ -1509,8 +1566,8 @@
         jSel.value = s.journalId;
         const warns = () => {
           const draft = { id: id || undefined, poemIds: Array.from(form.querySelectorAll('[name=poem]:checked')).map((c) => c.value), journalId: jSel.value, sentDate: $('[name=sentDate]', form).value, feePaid: fee.value };
-          $('#warns', form).innerHTML = L.checkSubmission(data, draft, today()).map((m) => '<li>' + esc(plainDates(m)) + '</li>').join('');
-          if (!existing) helper.update(draft.journalId, draft.poemIds);
+          $('#warns', form).innerHTML = L.checkSubmission(data, draft, today(), L.dirEntryFor(dir, L.journalById(data, draft.journalId))).map((m) => '<li>' + esc(plainDates(m)) + '</li>').join('');
+          if (!existing) helper.update(draft.journalId, draft.poemIds, draft.sentDate);
         };
         const helper = existing ? null : sendHelper($('#helper', form));
         if (helper) $('#dlg').classList.add('wide');
@@ -1521,6 +1578,13 @@
           warns();
         });
         form.addEventListener('change', warns);
+        form.addEventListener('click', (ev) => {
+          const b = ev.target.closest('[data-usegroup]');
+          if (!b) return;
+          const ids = groupIds(b.dataset.usegroup);
+          form.querySelectorAll('[name=poem]').forEach((c) => { c.checked = ids.includes(c.value); });
+          warns();
+        });
         if (!existing && s.journalId) { const j = L.journalById(data, s.journalId); if (j && j.fee !== null) fee.value = j.fee; }
         warns();
       }
@@ -1530,13 +1594,13 @@
   // The right side of the send dialog: what this journal asks for, and the letter ready to copy.
   function sendHelper(el) {
     const ticked = new Set();
-    let jid = null, ids = [], sim = null, own = ''; // own: a letter you changed by hand
+    let jid = null, ids = [], sim = null, why = false, date = '', own = ''; // own: a letter you changed by hand
     const draw = () => {
       const j = L.journalById(data, jid);
       if (!j) { el.innerHTML = '<section class="card note" style="margin:0"><h3>Pick a journal</h3><p style="margin:0;font-size:14px">Its format checklist and your cover letter show up here.</p></section>'; return; }
       const entry = L.dirEntryFor(dir, j);
-      const c = L.sendChecklist(data, j, entry, ids);
-      const letter = L.buildLetter(data, j, c.rules, ids, sim === null ? {} : { simultaneous: sim });
+      const c = L.sendChecklist(data, j, entry, ids, date || today());
+      const letter = L.buildLetter(data, j, c.rules, ids, Object.assign({ why }, sim === null ? {} : { simultaneous: sim }));
       const url = safeUrl(j.url);
       const item = (i) => '<label class="check todo ' + i.level + '"><input type="checkbox" data-tick="' + i.id + '"' + (ticked.has(i.id) ? ' checked' : '') + '><span>' + esc(i.text) + '</span></label>';
       const asked = c.items.filter((i) => i.level !== 'usual'), usual = c.items.filter((i) => i.level === 'usual');
@@ -1547,6 +1611,7 @@
         (letter.missing.length ? '<p class="hint" style="margin-top:0">Add ' + esc(letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1')) + ' once in <button type="button" class="link" data-h="kit">Submission kit</button> and this fills itself in.</p>' : '') +
         '<label class="check"><input type="checkbox" data-h-sim' + (letter.simultaneous ? ' checked' : '') + '> Say it is a simultaneous submission</label>' +
         (j.simSubs === 'no' ? '<p class="hint" style="margin-top:-4px">They do not take simultaneous submissions.</p>' : '') +
+        (j.why ? '<label class="check"><input type="checkbox" data-h-why' + (why ? ' checked' : '') + '> Add why this journal: <span class="sub">' + esc(j.why) + '</span></label>' : '') +
         '<textarea class="letter" rows="11" aria-label="Cover letter">' + esc(own || letter.body) + '</textarea>' +
         '<div class="btnrow"><button type="button" class="small primary" data-h="letter">Copy letter</button>' + (letter.bio.text ? '<button type="button" class="small" data-h="bio">Copy bio only</button>' : '') +
         '<button type="button" class="small" data-h="titles">Copy titles</button>' + (letter.subject ? '<button type="button" class="small" data-h="subject">Copy subject line</button>' : '') + '</div>' +
@@ -1556,6 +1621,7 @@
     el.addEventListener('change', (ev) => {
       if (ev.target.dataset.tick) { ev.stopPropagation(); if (ev.target.checked) ticked.add(ev.target.dataset.tick); else ticked.delete(ev.target.dataset.tick); }
       else if (ev.target.hasAttribute('data-h-sim')) { ev.stopPropagation(); sim = ev.target.checked; own = ''; draw(); }
+      else if (ev.target.hasAttribute('data-h-why')) { ev.stopPropagation(); why = ev.target.checked; own = ''; draw(); }
       else if (ev.target.classList.contains('letter')) ev.stopPropagation();
     });
     el.addEventListener('input', (ev) => { if (ev.target.classList.contains('letter')) own = ev.target.value; });
@@ -1570,9 +1636,10 @@
       else if (h === 'redo') { own = ''; draw(); }
       else if (h === 'kit') { $('#dlg').close(); tab = 'kit'; render(); $('#view').focus(); }
     });
-    return { update(j, p) {
-      if (j === jid && p.join() === ids.join() && el.innerHTML) return;
-      if (j !== jid) { ticked.clear(); own = ''; sim = null; } else if (p.join() !== ids.join()) own = '';
+    return { update(j, p, d) {
+      if (j === jid && p.join() === ids.join() && d === date && el.innerHTML) return;
+      date = d;
+      if (j !== jid) { ticked.clear(); own = ''; sim = null; why = false; } else if (p.join() !== ids.join()) own = '';
       jid = j; ids = p; draw();
     } };
   }
@@ -1593,7 +1660,7 @@
       '<div class="row2"><label>Date sent<input type="date" name="sentDate" required value="' + today() + '"></label>' +
       '<label>Add a journal<div class="folderrow"><input id="batchName" list="batchNames" autocomplete="off" placeholder="Start typing a name"><button type="button" class="small" id="batchAdd" style="height:38px">Add</button></div></label></div>' +
       '<datalist id="batchNames">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
-      '<fieldset><legend>Same poems to all of them? Pick them here first</legend><div class="btnrow" id="batchCommon">' + poems.map(({ p }) => pick('data-common="' + esc(p.id) + '"', false, p.title)).join('') + '</div></fieldset>' +
+      '<fieldset><legend>Same poems to all of them? Pick them here first</legend>' + groupPicker() + '<div class="btnrow" id="batchCommon">' + poems.map(({ p }) => pick('data-common="' + esc(p.id) + '"', false, p.title)).join('') + '</div></fieldset>' +
       '<div id="batchRows"></div><p id="batchTotal" class="hint" aria-live="polite"></p>' + actionsHtml({ save: 'Log them all' }),
       (fd, action, form) => {
         const when = String(fd.get('sentDate'));
@@ -1639,6 +1706,15 @@
         $('[name=sentDate]', form).addEventListener('change', checks);
         form.addEventListener('input', (ev) => { if (ev.target.dataset.fee !== undefined) { drafts[Number(ev.target.dataset.fee)].feePaid = ev.target.value; checks(); } });
         form.addEventListener('click', (ev) => {
+          const g = ev.target.closest('[data-usegroup]');
+          if (g) {
+            const was = common;
+            common = groupIds(g.dataset.usegroup);
+            form.querySelectorAll('[data-common]').forEach((b) => b.setAttribute('aria-pressed', common.includes(b.dataset.common)));
+            for (const d of drafts) d.poemIds = Array.from(new Set(d.poemIds.filter((y) => !was.includes(y)).concat(common)));
+            draw();
+            return;
+          }
           const c = ev.target.closest('[data-common]'), p = ev.target.closest('[data-poem]'), x = ev.target.closest('[data-drop]');
           const flip = (list, pid) => (list.includes(pid) ? list.filter((y) => y !== pid) : list.concat(pid));
           if (c) {
@@ -1780,7 +1856,7 @@
     const showAll = ui.matchAll;
     ui.matchAll = false;
     const shown = showAll ? m.items : m.items.slice(0, 8);
-    const hid = [m.hidden.seen ? plural(m.hidden.seen, 'journal') + ' already saw it' : '', m.hidden.noSim ? m.hidden.noSim + ' take no simultaneous submissions while it is out' : ''].filter(Boolean);
+    const hid = [m.hidden.seen ? plural(m.hidden.seen, 'journal') + ' already saw it' : '', m.hidden.noSim ? m.hidden.noSim + ' take no simultaneous submissions while it is out' : '', m.hidden.long ? 'it is too long for ' + m.hidden.long : ''].filter(Boolean);
     const whenTxt = (st) => (st.kind === 'always' ? 'open all year' : st.kind === 'open' ? (st.daysLeft === 0 ? 'closes today' : 'closes ' + rel(st.daysLeft)) : 'opens ' + rel(st.daysUntil));
     const matches = state === 'published' || m.placed ? '' :
       '<section class="card" style="margin:14px 0 0"><h2 style="margin:0">Where can it go?</h2><p class="sub" style="margin:4px 0 0">' + plural(m.items.length, 'journal') + ' open now or opening within 30 days, that have not seen it.</p>' +
@@ -2219,6 +2295,18 @@
     'bulk-poems': () => bulkPoemsDialog(),
     'add-poem': () => poemDialog(),
     'edit-poem': (d) => poemDialog(d.id),
+    'group-new': () => groupEditDialog(''),
+    'group-edit': (d) => groupEditDialog(d.id),
+    'group-open': (d) => groupDialog(d.id),
+    'group-send': (d) => { $('#dlg').close(); subDialog(null, { poemIds: groupIds(d.id) }); },
+    'group-plan': (d) => {
+      if ($('#dlg').open) $('#dlg').close();
+      ui.planPoems = groupIds(d.id);
+      ui.planGroup = d.id;
+      tab = 'plan';
+      render();
+    },
+    'plan-allpoems': () => { ui.planPoems = null; ui.planGroup = ''; render(); },
     'add-journal': () => journalDialog(),
     'edit-journal': (d) => journalDialog(d.id),
     'new-sub': (d) => subDialog(null, { poemId: d.poem, journalId: d.journal }),
@@ -2250,6 +2338,7 @@
     'plan-focus': (d) => { const f = L.normalizePlanPrefs(data.settings.plan).focus; planPrefs({ focus: f.includes(d.key) ? f.filter((k) => k !== d.key) : f.concat(d.key) }); },
     'plan-poem': (d) => {
       const cur = ui.planPoems || data.poems.filter((p) => ['ready', 'out'].includes(L.poemState(data, p))).map((p) => p.id);
+      ui.planGroup = '';
       ui.planPoems = cur.includes(d.id) ? cur.filter((x) => x !== d.id) : cur.concat(d.id);
       render();
     },
@@ -2480,7 +2569,7 @@
     if (e.target.id === 'findFormat') { ui.find.format = e.target.value; render(); return; }
     if (e.target.id === 'planMonth') { ui.planMonth = e.target.value; ui.planBudget = ''; render(); return; }
     if (e.target.id === 'planCount') { planPrefs({ count: e.target.value }); return; }
-    if (e.target.id === 'planPacket') { planPrefs({ perPacket: e.target.value }); return; }
+    if (e.target.id === 'planPacket') { ui.planGroup = ''; planPrefs({ perPacket: e.target.value }); return; }
     if (e.target.id === 'planFree') { planPrefs({ freeOnly: e.target.checked }); return; }
     if (e.target.id === 'planBudget') { ui.planBudget = e.target.value; render(); return; }
     if (e.target.id === 'findPoem') { ui.findPoem = e.target.value; render(); return; }

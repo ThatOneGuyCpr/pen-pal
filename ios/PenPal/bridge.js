@@ -246,7 +246,7 @@
       { label: 'Pays', value: YNW[j.pays] },
       { label: 'Sent elsewhere too', value: { yes: 'Allowed', no: 'Not allowed', unknown: 'Not noted' }[j.simSubs] },
       { label: 'Fee', value: j.fee === 0 ? 'Free' : j.fee ? money(j.fee) : 'Not noted' },
-      { label: 'Poems at a time', value: j.maxPoems ? 'Up to ' + j.maxPoems : 'Not noted' },
+      { label: 'Poems at a time', value: j.maxPoems ? cap(minText(j, L.dirEntryFor(DIR, j))) + j.maxPoems : 'Not noted' },
       { label: 'Reprints', value: YNW[j.reprints] },
     ];
     const rem = j.notify ? reminderDates(j.id, today) : [];
@@ -254,14 +254,16 @@
       .map((s) => ({ id: s.id, titles: titlesOf(s.poemIds), line: (s.sentDate ? 'Sent ' + fmt(s.sentDate, today) : 'Sent') + ', ' + STATUS_WORD[s.status].toLowerCase() }));
     const form = { id: j.id, name: j.name, url: j.url, opens: j.opens, closes: j.closes, yearly: j.repeat === 'yearly', always: j.alwaysOpen, notify: j.notify,
       replyDays: j.replyDays ? String(j.replyDays) : '', pays: j.pays, reprints: j.reprints, fee: j.fee === null ? '' : String(j.fee),
-      maxPoems: j.maxPoems ? String(j.maxPoems) : '', simSubs: j.simSubs, notes: j.notes, extra: L.windowsText(j.extraWindows), rules: rulesForm(j.rules) };
+      maxPoems: j.maxPoems ? String(j.maxPoems) : '', minPoems: j.minPoems ? String(j.minPoems) : '', editor: j.editor, why: j.why, simSubs: j.simSubs, notes: j.notes, extra: L.windowsText(j.extraWindows), rules: rulesForm(j.rules) };
     const entry = L.dirEntryFor(DIR, j);
     return out({ id: j.id, name: j.name, url: j.url, notes: j.notes, notify: j.notify, always: j.alwaysOpen, line: st.line, chip: st.chip || st.line, tone: st.tone,
       hasDates: bars.length > 0, bars, todayPos: pos(today), periodsTitle: title, periodsText,
       facts, rules: ruleRows(L.rulesFor(j, entry)), dirRules: L.rulesInWords(entry && entry.rules).map((x) => x[1]).join('; '), remindText: rem.length ? rem.slice(0, 3).join(' and ') + ', 9 AM' : '', subs, form, open: st.open });
   };
   // Format rules as the form's text fields, and as label and value rows to read.
-  const RULE_KEYS = ['via', 'sendTo', 'subject', 'font', 'size', 'spacing', 'files', 'blind', 'nameOnPages', 'letterIn', 'bioWords', 'maxPages', 'pagesPerPoem', 'maxLines', 'withdraw', 'other'];
+  const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  const minText = (j, e) => { const n = L.minPoemsFor(j, e); return n && j.maxPoems !== n ? n + ' to ' : 'up to '; };
+  const RULE_KEYS = ['via', 'sendTo', 'subject', 'font', 'size', 'spacing', 'files', 'blind', 'nameOnPages', 'letterIn', 'bioWords', 'maxPages', 'pagesPerPoem', 'maxLines', 'short', 'issues', 'withdraw', 'other'];
   function rulesForm(rules) {
     const r = L.normalizeRules(rules), f = { types: r.types };
     for (const k of RULE_KEYS) f[k] = r[k] === null ? '' : String(r[k]);
@@ -273,7 +275,7 @@
     return out({ via: list(L.VIA), spacing: list(L.SPACINGS), files: list(L.FILE_RULES), letterIn: list(L.LETTER_PLACES), types: L.FILE_TYPES });
   };
   PP.blankJournal = () => out({ id: '', name: '', url: '', opens: '', closes: '', yearly: false, always: false, notify: false, replyDays: '', pays: 'unknown',
-    reprints: 'unknown', fee: '', maxPoems: '', simSubs: 'unknown', notes: '', extra: '', rules: rulesForm(null) });
+    reprints: 'unknown', fee: '', maxPoems: '', minPoems: '', editor: '', why: '', simSubs: 'unknown', notes: '', extra: '', rules: rulesForm(null) });
   PP.saveJournal = (formJSON) => {
     const f = JSON.parse(formJSON);
     if (!String(f.name || '').trim()) return out({ id: '', error: 'Give the journal a name.' });
@@ -283,6 +285,8 @@
     const fields = { name: f.name, url: L.cleanUrl(f.url || ''), opens: f.always ? '' : f.opens, closes: f.always ? '' : f.closes, repeat: f.yearly ? 'yearly' : 'none',
       alwaysOpen: !!f.always, notify: !!f.notify, extraWindows: f.yearly ? ex.windows : [], replyDays: f.replyDays, pays: f.pays, reprints: f.reprints,
       fee: f.fee === '' ? null : L.parseFee(f.fee), maxPoems: f.maxPoems === '' ? null : f.maxPoems, simSubs: f.simSubs, notes: f.notes };
+    for (const k of ['minPoems', 'editor', 'why']) if (f[k] !== undefined) fields[k] = f[k];
+    if (Number(f.minPoems) > Number(f.maxPoems) && Number(f.maxPoems) > 0) return out({ id: '', error: 'The fewest poems is more than the most.' });
     if (f.rules) fields.rules = L.normalizeRules(f.rules);
     const existing = f.id ? L.journalById(DOC, f.id) : null;
     if (existing) { Object.assign(existing, L.normalizeJournal(Object.assign({}, existing, fields, { id: existing.id }))); return out({ id: existing.id, error: '' }); }
@@ -334,7 +338,7 @@
     const facts = [
       ['Reading period', L.periodText(e, today)],
       ['Fee', (e.fee === null ? 'Not confirmed' : e.fee === 0 ? 'Free' : money(e.fee)) + (e.feeNote ? '. ' + e.feeNote : '')],
-      ['Poems at a time', e.maxPoems ? 'Up to ' + e.maxPoems : 'Not stated'],
+      ['Poems at a time', e.maxPoems ? cap(minText(e, null)) + e.maxPoems : 'Not stated'],
       ['Simultaneous', yn[e.simSubs]],
       ['Pays', e.pays === 'yes' ? (e.paysNote || (e.payPerPoem ? '$' + e.payPerPoem + ' a poem' : 'Yes')) : e.pays === 'no' ? (e.paysNote || 'No') : 'Not confirmed'],
       ['Reprints', yn[e.reprints]],
@@ -394,7 +398,7 @@
     return out({ found: g.found.length ? 'Found: ' + g.found.join(', ') + '. Check each one against the page before you save.' : 'Pen Pal could not find the details on that page, so fill them in from the guidelines.',
       form: { id: '', name: j.name === 'New journal' ? '' : j.name, url: j.url, opens: j.opens, closes: j.closes, yearly: j.repeat === 'yearly', always: j.alwaysOpen, notify: false,
         replyDays: j.replyDays === null ? '' : String(j.replyDays), pays: j.pays, reprints: j.reprints, fee: j.fee === null ? '' : String(j.fee),
-        maxPoems: j.maxPoems === null ? '' : String(j.maxPoems), simSubs: j.simSubs, notes: j.notes, extra: L.windowsText(j.extraWindows), rules: rulesForm(j.rules) } });
+        maxPoems: j.maxPoems === null ? '' : String(j.maxPoems), minPoems: j.minPoems ? String(j.minPoems) : '', editor: j.editor, why: j.why, simSubs: j.simSubs, notes: j.notes, extra: L.windowsText(j.extraWindows), rules: rulesForm(j.rules) } });
   };
 
   // ---------- poems ----------
@@ -423,14 +427,14 @@
     const history = DOC.submissions.filter((s) => s.poemIds.includes(id)).sort((a, b) => (b.sentDate || '').localeCompare(a.sentDate || ''))
       .map((s) => ({ id: s.id, journal: jname(s.journalId),
         line: (s.sentDate ? fmt(s.sentDate, today) : 'Undated') + ', ' + (s.withdrawnPoemIds.includes(id) ? 'withdrawn' : L.acceptedPoemIdsOf(s).includes(id) ? 'accepted' : STATUS_WORD[s.status].toLowerCase()) }));
-    return out(Object.assign({ id: p.id, title: p.title, status: p.status, notes: p.notes, history }, poemLine(p, today)));
+    return out(Object.assign({ id: p.id, title: p.title, status: p.status, notes: p.notes, lines: p.lines ? String(p.lines) : '', pages: p.pages ? String(p.pages) : '', seasons: p.seasons, history }, poemLine(p, today)));
   };
   PP.savePoem = (json) => {
     const f = JSON.parse(json);
     const title = String(f.title || '').trim();
     if (!title) return out({ id: '', error: 'Give the poem a title.' });
     const existing = f.id ? L.poemById(DOC, f.id) : null;
-    if (existing) { Object.assign(existing, L.normalizePoem(Object.assign({}, existing, { title, status: f.status, notes: f.notes }))); return out({ id: existing.id, error: '' }); }
+    if (existing) { Object.assign(existing, L.normalizePoem(Object.assign({}, existing, { title, status: f.status, notes: f.notes }, f.seasons ? { lines: f.lines, pages: f.pages, seasons: f.seasons } : {}))); return out({ id: existing.id, error: '' }); }
     if (DOC.poems.some((p) => p.title.toLowerCase() === title.toLowerCase())) return out({ id: '', error: 'You already have a poem called "' + title + '".' });
     const p = L.normalizePoem({ id: L.uid(), title, status: f.status, notes: f.notes });
     DOC.poems.push(p);
@@ -450,6 +454,26 @@
   };
   PP.removePoem = (id) => out(L.removePoem(DOC, id));
 
+  // ---------- groups: a few poems sent out together ----------
+  PP.groups = (today) => out(DOC.groups.map((g) => {
+    const r = L.groupReport(DOC, g.id, today);
+    const placed = r.poems.length - r.free.length;
+    return { id: g.id, name: g.name, titles: r.poems.map((p) => p.title).join(', '), line: (r.out.length ? 'Out at ' + plural(r.out.length, 'journal') : 'Not out') + (placed ? ', ' + placed + ' placed' : ''), poemIds: r.free.map((p) => p.id) };
+  }).sort((a, b) => a.name.localeCompare(b.name)));
+  PP.group = (id, today) => {
+    const r = L.groupReport(DOC, id, today);
+    if (!r) return out(null);
+    const placed = r.poems.filter((p) => !r.free.includes(p));
+    const row = (x) => ({ id: x.sub.id, name: x.journal ? x.journal.name : '(deleted journal)', titles: x.whole ? 'The whole group' : titlesOf(x.ids),
+      line: (x.sub.sentDate ? 'Sent ' + fmt(x.sub.sentDate, today) + '. ' : '') + (x.waiting.length ? 'Waiting' + (x.days ? ' ' + plural(x.days, 'day') : '') + '.' : x.taken.length ? 'Took ' + titlesOf(x.taken) + '.' : ({ rejected: 'Declined.', accepted: 'Took others.' }[x.sub.status] || 'Withdrawn.')) });
+    return out({ id: r.group.id, name: r.group.name, notes: r.group.notes, allIds: r.group.poemIds, poemIds: r.free.map((p) => p.id), titles: r.poems.map((p) => p.title).join(', '),
+      note: (r.pages ? 'About ' + plural(r.pages, 'page') + (r.unsized ? ', not counting ' + r.unsized + ' with no length noted' : '') + '. ' : '') + (placed.length ? placed.map((p) => p.title).join(', ') + (placed.length === 1 ? ' is' : ' are') + ' already placed and left out when you send.' : ''),
+      out: r.out.map(row), past: r.past.map(row) });
+  };
+  PP.groupPoems = () => out(DOC.poems.slice().sort((a, b) => a.title.localeCompare(b.title)).map((p) => ({ id: p.id, title: p.title })));
+  PP.saveGroup = (json) => { const f = JSON.parse(json); return out(L.saveGroup(DOC, { id: f.id || undefined, name: f.name, poemIds: f.poemIds, notes: f.notes })); };
+  PP.removeGroup = (id) => { L.removeGroup(DOC, id); return true; };
+
   // ---------- sending poems ----------
   PP.journalPicker = (today) => out(DOC.journals.map((j) => ({ j, st: status(j, today) }))
     .sort((a, b) => (b.st.open - a.st.open) || a.j.name.localeCompare(b.j.name))
@@ -459,7 +483,7 @@
     if (!j) return out(null);
     const st = status(j, today);
     const bits = [st.line + '.'];
-    if (j.maxPoems) bits.push('Up to ' + plural(j.maxPoems, 'poem') + '.');
+    if (j.maxPoems) bits.push(cap(minText(j, L.dirEntryFor(DIR, j))) + plural(j.maxPoems, 'poem') + '.');
     const poems = DOC.poems.map((p) => Object.assign({ id: p.id, title: p.title }, poemLine(p, today)))
       .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.title.localeCompare(b.title))
       .map((p) => {
@@ -471,11 +495,11 @@
   PP.sendCheck = (json, today) => {
     const d = JSON.parse(json);
     const draft = { id: d.id || undefined, poemIds: d.poemIds || [], journalId: d.journalId, sentDate: d.sentDate || today, feePaid: d.feePaid };
-    const warn = L.checkSubmission(DOC, draft, today).map((w) => w.replace(/closed on (\d{4}-\d{2}-\d{2})/, (m, x) => 'closed on ' + fmt(x, today)).replace(/until (\d{4}-\d{2}-\d{2})/, (m, x) => 'until ' + fmt(x, today)));
+    const warn = L.checkSubmission(DOC, draft, today, L.dirEntryFor(DIR, L.journalById(DOC, d.journalId))).map((w) => w.replace(/closed on (\d{4}-\d{2}-\d{2})/, (m, x) => 'closed on ' + fmt(x, today)).replace(/until (\d{4}-\d{2}-\d{2})/, (m, x) => 'until ' + fmt(x, today)));
     const ok = [];
     const j = L.journalById(DOC, d.journalId);
     if (j && draft.poemIds.length && !d.id) {
-      if (j.maxPoems && draft.poemIds.length <= j.maxPoems) ok.push(plural(draft.poemIds.length, 'poem') + ' is within ' + j.name + "'s limit of " + j.maxPoems + '.');
+      if (j.maxPoems && draft.poemIds.length <= j.maxPoems && draft.poemIds.length >= (L.minPoemsFor(j, L.dirEntryFor(DIR, j)) || 0)) ok.push(plural(draft.poemIds.length, 'poem') + ' is within ' + j.name + "'s limit of " + j.maxPoems + '.');
       const exp = L.expectedReply(DOC, j);
       const when = fmt(L.addDays(draft.sentDate, exp.days), today);
       ok.push(exp.basis === 'default' ? 'Pen Pal will suggest a follow-up after ' + exp.days + ' days, around ' + when + '.'
@@ -497,11 +521,11 @@
     const d = JSON.parse(json);
     const j = L.journalById(DOC, d.journalId);
     if (!j) return out(null);
-    const c = L.sendChecklist(DOC, j, L.dirEntryFor(DIR, j), d.poemIds || []);
-    const letter = L.buildLetter(DOC, j, c.rules, d.poemIds || [], typeof d.simultaneous === 'boolean' ? { simultaneous: d.simultaneous } : {});
+    const c = L.sendChecklist(DOC, j, L.dirEntryFor(DIR, j), d.poemIds || [], d.date);
+    const letter = L.buildLetter(DOC, j, c.rules, d.poemIds || [], Object.assign({ why: !!d.why }, typeof d.simultaneous === 'boolean' ? { simultaneous: d.simultaneous } : {}));
     return out({ asked: c.items.filter((i) => i.level !== 'usual'), usual: c.items.filter((i) => i.level === 'usual'),
       usualLine: c.known ? 'They do not mention these, so this is the usual practice.' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.',
-      letter: letter.body, bio: letter.bio.text, subject: letter.subject, titles: letter.titleField, simultaneous: letter.simultaneous, noSim: j.simSubs === 'no',
+      letter: letter.body, bio: letter.bio.text, subject: letter.subject, titles: letter.titleField, simultaneous: letter.simultaneous, noSim: j.simSubs === 'no', whyText: j.why,
       missing: letter.missing.length ? 'Add ' + letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' in Settings, Submission kit, and this fills itself in.' : '' });
   };
 
@@ -563,7 +587,7 @@
   PP.planModel = (json, today) => {
     const d = json ? JSON.parse(json) : {};
     const now = today.slice(0, 7);
-    const p = L.planMonth(DOC, DIR, { month: d.month || L.planDefaultMonth(today), budget: d.budget === '' || d.budget === undefined ? undefined : d.budget, poemIds: d.poemIds || undefined, skip: d.skip || [] }, today);
+    const p = L.planMonth(DOC, DIR, { month: d.month || L.planDefaultMonth(today), budget: d.budget === '' || d.budget === undefined ? undefined : d.budget, poemIds: d.poemIds || undefined, skip: d.skip || [], ...(d.group && d.poemIds ? { perPacket: d.poemIds.length } : {}) }, today);
     const mon = MONTH[Number(p.month.slice(5, 7)) - 1];
     const usable = DOC.poems.filter((x) => L.poemState(DOC, x) !== 'published').sort((a, b) => a.title.localeCompare(b.title));
     const set = L.budgetFor(DOC.settings, p.month);
@@ -575,7 +599,7 @@
       summary: p.picks.length ? plural(p.picks.length, 'journal') + ', ' + money(p.feeTotal) + ' in known fees' + (p.left === null ? '' : ' of ' + money(p.left) + ' left') : '',
       sentLine: p.sent ? 'You have sent ' + p.sent + ' in ' + mon + ' so far' + (p.picks.length ? '. These would bring you to ' + (p.sent + p.picks.length) + '.' : p.goal ? '.' : ', which meets the number you set. Raise it to see more.') : '',
       emptyLine: p.picks.length || (p.sent && !p.goal) ? '' : !p.poems ? 'No poems are marked Ready. Mark some in Poems, or pick them above.' : 'No journal with confirmed dates fits these settings. Try a higher budget, or turn off "free only".',
-      footer: (p.more ? p.more + ' more could work. ' : '') + (p.unknownDates ? p.unknownDates + ' were left out because their reading dates are not confirmed.' : ''),
+      footer: (p.more ? p.more + ' more could work. ' : '') + (p.unknownDates ? p.unknownDates + ' were left out because their reading dates are not confirmed. ' : '') + (p.tooFew ? p.tooFew + (p.tooFew === 1 ? ' wants' : ' want') + ' more poems than you have free for them.' : ''),
       picks: p.picks.map((x) => ({ key: x.key, name: x.name, journalId: x.journalId, dirId: x.dirId, fee: x.fee ? String(x.fee) : '', feeLine: x.fee === null ? 'Fee: check' : x.fee === 0 ? 'Free' : money(x.fee),
         kind: { long: 'Long shot', quick: 'Quick reply', steady: 'Steady' }[x.kind], quick: x.kind === 'quick', sendBy: 'Send by ' + fmt(x.sendBy, today), reasons: x.reasons.length ? x.reasons.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.' : '',
         titles: titlesOf(x.poemIds), notes: x.notes.join(' '), url: x.url, poemIds: x.poemIds, openNow: !x.opens || x.opens <= today })),

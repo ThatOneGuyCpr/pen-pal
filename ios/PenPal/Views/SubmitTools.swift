@@ -27,6 +27,28 @@ struct CopyButton: View {
     }
 }
 
+/// Picks a whole saved group. Shows nothing until there is one.
+struct GroupMenu: View {
+    @Environment(Store.self) private var store
+    var reset: (() -> Void)?
+    let use: ([String]) -> Void
+
+    init(reset: (() -> Void)? = nil, use: @escaping ([String]) -> Void) {
+        self.reset = reset
+        self.use = use
+    }
+
+    var body: some View {
+        let list = store.groups.filter { !$0.poemIds.isEmpty }
+        if !list.isEmpty {
+            Menu {
+                ForEach(list) { g in Button(g.name) { use(g.poemIds) } }
+                if let reset { Button("All ready poems", action: reset) }
+            } label: { Label("Use a group", systemImage: "square.stack.3d.up") }
+        }
+    }
+}
+
 /// A list of titles to switch on and off.
 struct PoemToggles: View {
     let poems: [PoemChoice]
@@ -60,12 +82,14 @@ struct SendHelpSections: View {
     @Environment(Store.self) private var store
     let journalId: String
     let poemIds: [String]
+    var date = ""
+    @State private var why = false
     @State private var ticked: Set<String> = []
     @State private var simultaneous: Bool?
     @State private var own: String?
 
     var body: some View {
-        if let h = store.sendHelp(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous) {
+        if let h = store.sendHelp(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, date: date.isEmpty ? store.today : date) {
             Section(header: ListHeader("What they ask for")) {
                 ForEach(h.asked) { row($0) }
                 if !h.usual.isEmpty {
@@ -77,6 +101,14 @@ struct SendHelpSections: View {
                 if !h.missing.isEmpty { Text(h.missing).font(F.sans(14)).foregroundStyle(P.ink2) }
                 Toggle("Say it is a simultaneous submission", isOn: Binding(get: { h.simultaneous }, set: { simultaneous = $0; own = nil })).tint(P.blue)
                 if h.noSim { Text("They do not take simultaneous submissions.").font(F.sans(13)).foregroundStyle(P.red) }
+                if !h.whyText.isEmpty {
+                    Toggle(isOn: Binding(get: { why }, set: { why = $0; own = nil })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Add why this journal")
+                            Text(h.whyText).font(F.sans(13)).foregroundStyle(P.muted)
+                        }
+                    }.tint(P.blue)
+                }
                 TextField("Cover letter", text: Binding(get: { own ?? h.letter }, set: { own = $0 }), axis: .vertical)
                     .font(F.sans(15)).lineLimit(4...40)
                 CopyButton(label: "Copy letter", text: own ?? h.letter)
@@ -244,6 +276,7 @@ struct BatchSheet: View {
             Form {
                 Section {
                     DatePicker("Date sent", selection: $sent, displayedComponents: .date)
+                    GroupMenu { setCommon($0) }
                     DisclosureGroup("Same poems to all of them (\(common.count))") {
                         PoemToggles(poems: form?.poems ?? [], picked: Binding(get: { common }, set: setCommon))
                     }
@@ -344,13 +377,14 @@ struct PlanView: View {
                         ForEach(p.months) { m in Text(m.label).tag(m.key) }
                     }
                     Stepper("Submissions: \(p.count)", value: Binding(get: { p.count }, set: { save(["count": "\($0)"]) }), in: 1...30)
-                    Stepper("Poems in each: \(p.perPacket)", value: Binding(get: { p.perPacket }, set: { save(["perPacket": "\($0)"]) }), in: 1...10)
+                    Stepper("Poems in each: \(p.perPacket)", value: Binding(get: { p.perPacket }, set: { ask.group = ""; save(["perPacket": "\($0)"]) }), in: 1...10)
                     LabeledContent("Fee budget") {
                         TextField(p.budgetHint, text: $ask.budget).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
                     }
                     Toggle("Free journals only", isOn: Binding(get: { p.freeOnly }, set: { save(["freeOnly": $0 ? "true" : "false"]) })).tint(P.blue)
+                    GroupMenu(reset: ask.poemIds == nil ? nil : { ask.poemIds = nil; ask.group = "" }) { ask.poemIds = $0; ask.group = "on" }
                     DisclosureGroup("Poems to send (\(p.using.count))") {
-                        PoemToggles(poems: p.poems, picked: Binding(get: { p.using }, set: { ask.poemIds = $0 }))
+                        PoemToggles(poems: p.poems, picked: Binding(get: { p.using }, set: { ask.poemIds = $0; ask.group = "" }))
                     }
                     DisclosureGroup(p.focus.isEmpty ? "Favor journals looking for..." : "Favoring \(p.allFocus.filter { p.focus.contains($0.key) }.map(\.label).joined(separator: ", "))") {
                         ForEach(p.allFocus) { f in
@@ -475,6 +509,8 @@ struct RulesSection: View {
                 number("Most pages in all", $rules.maxPages)
                 number("Most pages per poem", $rules.pagesPerPoem)
                 number("Most lines per poem", $rules.maxLines)
+                yesNo("Prefers short poems", $rules.short)
+                TextField("Issues, like Jun: fall, winter; Dec: spring, summer", text: $rules.issues, axis: .vertical)
                 TextField("How to withdraw a poem", text: $rules.withdraw, axis: .vertical)
                 TextField("Anything else they ask for", text: $rules.other, axis: .vertical)
             }
