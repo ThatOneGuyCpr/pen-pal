@@ -624,7 +624,7 @@ def run_smoke(out_path, title_bar):
             names = res.get("api") or []
             check("win_toggle_max" in names and "set_busy" in names, "page sees the window controls")
             check(all(not n.startswith("_") and n != "window" for n in names), "only methods are exposed to the page")
-            check(res.get("nav") == 12, "app drew all twelve sections")
+            check(res.get("nav") == 14, "app drew all fourteen sections")
             check(res.get("titlebar") == frameless, "Pen Pal's title bar is %s" % ("shown" if frameless else "hidden"))
             b0, b1, b2, b3 = (res.get(k) or [0, 0, 0, 0] for k in ("b0", "b1", "b2", "b3"))
             check(res.get("max1") is True and res.get("isMax") is True and res.get("max2") is False, "maximize and restore")

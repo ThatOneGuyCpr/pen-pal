@@ -13,6 +13,7 @@ Fixed:
 - A save from your other device could throw away what you were typing in an open form.
 - Fields added by a newer version are kept when an older version saves.
 - A title with < or & in it could break the Submissions page.
+- The title bar could start without Snap layouts and drag-to-snap, depending on timing.
 - The Desk now moves on at midnight if Pen Pal is left open.
 - The program carries its own name and version details and its own starter program, which should give Windows Defender less to be suspicious of. It is still unsigned, so a warning is possible.
 
