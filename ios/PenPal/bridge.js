@@ -313,7 +313,7 @@
     : st.kind === 'always' ? 'Open all year' : 'Reading dates not known';
   const stateChip = (st) => st.kind === 'open' ? left(st.daysLeft) : st.kind === 'soon' ? until(st.daysUntil) : '';
   const stateTone = (st) => st.kind === 'open' && st.daysLeft <= 14 ? 'red' : st.kind === 'soon' ? 'blue' : 'gray';
-  const payLine = (e) => e.pays === 'yes' ? (e.paysNote ? 'Pays ' + e.paysNote : e.payPerPoem ? 'Pays $' + e.payPerPoem + ' a poem' : 'Pays') : '';
+  const payLine = (e) => e.pays === 'yes' ? (e.paysNote ? (/^pay/i.test(e.paysNote) ? '' : /^[$\u00a3\u20ac\d]/.test(e.paysNote) ? 'Pays ' : 'Pays: ') + e.paysNote : e.payPerPoem ? 'Pays $' + e.payPerPoem + ' a poem' : 'Pays') : '';
   PP.directory = (q, today, optsJSON, poemId) => {
     const o = optsJSON ? JSON.parse(optsJSON) : {};
     const rows = L.searchDirectory(DIR, DOC, Object.assign({}, o, { q, poemId: poemId || '' }), today);
@@ -554,7 +554,7 @@
     const d = JSON.parse(json);
     const c = L.checkBatch(DOC, DIR, draftsOf(d.rows), d.sentDate, today);
     const mon = MONTH[Number(c.month.slice(5, 7)) - 1];
-    return out({ warnings: c.rows.map((r) => r.warnings), ready: c.rows.length > 0 && c.rows.every((r) => r.ok),
+    return out({ warnings: c.rows.map((r) => r.warnings.map((w) => w.replace(/\d{4}-\d{2}-\d{2}/g, (x) => fmt(x, today)))), ready: c.rows.length > 0 && c.rows.every((r) => r.ok),
       total: d.rows.length ? plural(d.rows.length, 'journal') + ', ' + money(c.fees) + ' in fees' + (c.budget === null ? '' : c.left >= 0 ? '. ' + money(c.left) + ' of your ' + mon + ' budget would be left' : '. ' + money(-c.left) + ' over your ' + mon + ' budget') + '.' : '' });
   };
   PP.logBatch = (json, today) => { const d = JSON.parse(json); return String(L.logBatch(DOC, DIR, draftsOf(d.rows), d.sentDate, today).logged); };

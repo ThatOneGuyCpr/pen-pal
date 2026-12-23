@@ -92,6 +92,7 @@ struct SendSheet: View {
                 } header: {
                     ListHeader(f.max.map { "Poems (\(picked.count) of up to \($0))" } ?? "Poems (\(picked.count))")
                 }
+                if editing == nil { SendHelpSections(journalId: journalId, poemIds: picked).id(journalId) }
                 Section {
                     DatePicker("Date sent", selection: $sent, displayedComponents: .date)
                     if isAnswered {
@@ -113,7 +114,6 @@ struct SendSheet: View {
                     }
                 }
                 if !error.isEmpty { Section { Text(error).foregroundStyle(P.red) } }
-                if editing == nil { SendHelpSections(journalId: journalId, poemIds: picked).id(journalId) }
             }
         }
         .onAppear {

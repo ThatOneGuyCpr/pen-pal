@@ -65,3 +65,27 @@ final class BridgeTests11: XCTestCase {
         XCTAssertNotNil(b.json(SendForm.self, "sendForm", "pl", today, "s1"), b.lastError ?? "sendForm edit")
     }
 }
+
+/// 1.3: what each new screen reads decodes, from the same file the Windows app writes.
+@MainActor
+final class BridgeTests13: XCTestCase {
+    func testSubmittingScreensDecode() throws {
+        let b = Bridge()
+        XCTAssertNotNil(b.json(Meta.self, "load", BridgeTests.doc))
+        let today = "2026-11-24"
+        XCTAssertNotNil(b.json(RuleChoices.self, "ruleChoices"), b.lastError ?? "")
+        let kit = try XCTUnwrap(b.json(KitModel.self, "kit"), b.lastError ?? "")
+        var k = kit.kit
+        k.name = "Ada Poet"
+        b.run("saveKit", jsonText(k))
+        XCTAssertEqual(b.json(KitModel.self, "kit")?.kit.name, "Ada Poet")
+        let form = try XCTUnwrap(b.json(BatchForm.self, "batchForm"), b.lastError ?? "")
+        let rows = form.journals.prefix(2).map { BatchRow(key: $0.key, name: $0.name, fee: $0.fee, poemIds: form.poems.prefix(1).map(\.id)) }
+        let check = try XCTUnwrap(b.json(BatchCheck.self, "batchCheck", jsonText(BatchDraft(sentDate: today, rows: Array(rows))), today), b.lastError ?? "")
+        XCTAssertEqual(check.warnings.count, 2)
+        XCTAssertNotNil(b.json(PlanModel.self, "planModel", jsonText(PlanAsk()), today), b.lastError ?? "")
+        XCTAssertNotNil(b.json([Withdrawal].self, "withdrawals", ""), b.lastError ?? "")
+        let help = "{\"journalId\":\"\(form.journals[0].key.dropFirst(2))\",\"poemIds\":[\"\(form.poems[0].id)\"]}"
+        XCTAssertFalse(try XCTUnwrap(b.json(SendHelp.self, "sendHelp", help), b.lastError ?? "").letter.isEmpty)
+    }
+}

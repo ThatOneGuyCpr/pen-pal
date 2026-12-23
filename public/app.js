@@ -322,6 +322,7 @@
   }
 
   // ----- Desk
+  const plainDates = (t) => t.replace(/\d{4}-\d{2}-\d{2}/g, fmtDate);
   const longDate = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
   const dueWords = (n) => (n === 0 ? 'today' : n > 0 ? 'in ' + n + ' day' + (n === 1 ? '' : 's') : -n + ' day' + (n === -1 ? '' : 's') + ' ago');
   function needRow(tag, kind, html, buttons) {
@@ -1503,7 +1504,7 @@
         jSel.value = s.journalId;
         const warns = () => {
           const draft = { id: id || undefined, poemIds: Array.from(form.querySelectorAll('[name=poem]:checked')).map((c) => c.value), journalId: jSel.value, sentDate: $('[name=sentDate]', form).value, feePaid: fee.value };
-          $('#warns', form).innerHTML = L.checkSubmission(data, draft, today()).map((m) => '<li>' + esc(m) + '</li>').join('');
+          $('#warns', form).innerHTML = L.checkSubmission(data, draft, today()).map((m) => '<li>' + esc(plainDates(m)) + '</li>').join('');
           if (!existing) helper.update(draft.journalId, draft.poemIds);
         };
         const helper = existing ? null : sendHelper($('#helper', form));
@@ -1606,7 +1607,7 @@
         const box = $('#batchRows', form);
         const checks = () => {
           const c = L.checkBatch(data, dir, drafts, $('[name=sentDate]', form).value, today());
-          c.rows.forEach((r, i) => { const w = $('[data-warn="' + i + '"]', box); if (w) w.innerHTML = r.warnings.map((x) => '<li>' + esc(x) + '</li>').join(''); });
+          c.rows.forEach((r, i) => { const w = $('[data-warn="' + i + '"]', box); if (w) w.innerHTML = r.warnings.map((x) => '<li>' + esc(plainDates(x)) + '</li>').join(''); });
           $('#batchTotal', form).textContent = drafts.length ? plural(drafts.length, 'journal') + ', ' + (money(c.fees) || '$0') + ' in fees' + (c.budget === null ? '' : '. ' + (c.left >= 0 ? money(c.left) + ' of your ' + L.monthName(c.month).split(' ')[0] + ' budget would be left' : money(-c.left) + ' over your ' + L.monthName(c.month).split(' ')[0] + ' budget')) + '.' : '';
           setErr(form, '');
         };
@@ -2100,7 +2101,7 @@
         const warns = () => {
           const sent = st.value === 'planned' ? '' : $('[name=sentDate]', form).value;
           const draft = { id: id || undefined, manuscriptId: ms.value, name: $('[name=name]', form).value, deadline: $('[name=deadline]', form).value, sentDate: sent, fee: fee.value, feePaid: st.value === 'planned' ? '' : paid.value };
-          $('#warns', form).innerHTML = L.checkEntry(data, draft, today()).map((m) => '<li>' + esc(m) + '</li>').join('');
+          $('#warns', form).innerHTML = L.checkEntry(data, draft, today()).map((m) => '<li>' + esc(plainDates(m)) + '</li>').join('');
         };
         st.addEventListener('change', () => {
           if (st.value !== 'planned' && !$('[name=sentDate]', form).value) $('[name=sentDate]', form).value = today();

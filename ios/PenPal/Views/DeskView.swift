@@ -6,6 +6,7 @@ struct DeskView: View {
     @State private var send: SendTarget?
     @State private var batch: BatchTarget?
     @State private var withdraw: WithdrawTarget?
+    @State private var demoLetter = false
 
     var body: some View {
         ScrollView {
@@ -127,11 +128,13 @@ struct DeskView: View {
         .sheet(item: $send) { t in SendSheet(journalId: t.id) }
         .sheet(item: $batch) { b in BatchSheet(rows: b.rows) }
         .sheet(item: $withdraw) { t in WithdrawSheet(target: t) }
+        .sheet(isPresented: $demoLetter) { Form { SendHelpSections(journalId: "pl", poemIds: ["p1", "p2"]) } }  // the build's screenshot of the checklist
         .onAppear {
             if store.demoScreen.hasPrefix("send:") { send = SendTarget(id: String(store.demoScreen.dropFirst(5))); store.demoScreen = "" }
             if store.demoScreen == "batch", let f = store.batchForm {
                 batch = BatchTarget(rows: f.journals.prefix(2).map { BatchRow(key: $0.key, name: $0.name, fee: $0.fee, poemIds: f.poems.prefix(1).map(\.id)) })
             }
+            if store.demoScreen == "letter" { demoLetter = true }
             if store.demoScreen == "withdraw", let w = store.withdrawals().first { withdraw = WithdrawTarget(key: w.key) }
         }
     }
