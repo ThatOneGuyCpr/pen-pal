@@ -335,3 +335,101 @@ test('where can this poem go, and quick add', () => {
   assert.equal(nothing.form.name, '');
   assert.ok(nothing.found.includes('could not find'));
 });
+
+// ---------- 1.3 ----------
+const KIT = { name: 'Ada Poet', email: 'ada@example.com', handles: '', bioShort: 'Ada Poet lives in Miami.', bio: 'Ada Poet lives in Miami and writes about ferries, salt and her grandmother.', bioLong: '', letter: '' };
+
+test('1.3 kit: saved with the data, previewed as typed', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const m = J(PP.kit());
+  assert.equal(m.kit.letter, m.stock);
+  assert.equal(m.ready, false);
+  assert.match(PP.kitPreview(JSON.stringify(KIT)), /Dear Editors of Poet Lore[\s\S]*Ada Poet lives in Miami and writes/);
+  PP.saveKit(JSON.stringify(Object.assign({}, KIT, { letter: m.stock })));
+  assert.equal(J(PP.json()).settings.kit.letter, ''); // the stock letter is not stored
+  assert.equal(J(PP.kit()).ready, true);
+});
+
+test('1.3 sending: the directory\'s rules become a checklist, and the letter is ready', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  PP.saveKit(JSON.stringify(KIT));
+  const id = PP.addFromDirectory('whale-road-review', TODAY);
+  const h = J(PP.sendHelp(JSON.stringify({ journalId: id, poemIds: ['p1', 'p2'] })));
+  const text = h.asked.map((i) => i.text).join(' ');
+  assert.match(text, /whaleroadreview@gmail\.com/);
+  assert.match(text, /POETRY/);
+  assert.equal(h.subject, 'POETRY');
+  assert.match(h.letter, /my two poems for publication: “Salt” and “Tide Chart\.”/);
+  assert.equal(h.titles, 'Salt, Tide Chart');
+  assert.equal(h.simultaneous, false);
+  assert.equal(J(PP.sendHelp(JSON.stringify({ journalId: id, poemIds: ['p1'], simultaneous: true }))).simultaneous, true);
+  assert.ok(J(PP.journal(id, TODAY)).rules.some((r) => r.label === 'Send by'));
+  assert.match(J(PP.journal(id, TODAY)).dirRules, /Email/);
+});
+
+test('1.3 format rules can be typed on a journal, and survive another edit', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const f = J(PP.journal('kw', TODAY)).form;
+  f.rules.blind = 'yes'; f.rules.bioWords = '50'; f.rules.types = ['docx'];
+  assert.equal(J(PP.saveJournal(JSON.stringify(f))).error, '');
+  const g = J(PP.journal('kw', TODAY)).form;
+  assert.deepEqual([g.rules.blind, g.rules.bioWords, g.rules.types], ['yes', '50', ['docx']]);
+  assert.equal(J(PP.json()).journals.find((j) => j.id === 'kw').rules.bioWords, 50);
+  assert.deepEqual(Object.keys(J(PP.blankJournal()).rules).sort(), Object.keys(g.rules).sort());
+});
+
+test('1.3 accepting one poem of several, then the note for the other journals', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  PP.saveKit(JSON.stringify(KIT));
+  PP.logSubmission(JSON.stringify({ journalId: 'pl', poemIds: ['p3', 'p1'], sentDate: TODAY }));
+  const sub = J(PP.subs(TODAY)).pending.find((s) => s.journal === 'Poet Lore');
+  assert.equal(PP.acceptPoems(sub.id, JSON.stringify(['p3']), TODAY), '1');
+  assert.equal(J(PP.poem('p1', TODAY)).state, 'ready'); // the one they did not take is free again
+  const need = J(PP.desk(TODAY)).needs.find((n) => n.kind === 'withdraw');
+  const w = J(PP.withdrawals(need.subId));
+  assert.equal(w.length, 1);
+  assert.equal(w[0].name, 'Kweli Journal');
+  assert.match(w[0].body, /withdraw “Ferry” from consideration[\s\S]*Ada Poet$/);
+  assert.equal(PP.markWithdrawn(need.subId, TODAY), true);
+  assert.deepEqual(J(PP.withdrawals('')), []);
+});
+
+test('1.3 several at once: checks add up, directory journals join yours', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  PP.setBudget('2026-11', '5');
+  const f = J(PP.batchForm());
+  const rattle = f.journals.find((x) => x.name === 'Rattle');
+  assert.equal(rattle.mine, false);
+  const rows = [{ key: 'j:rm', name: 'Rust & Moth', fee: '6', poemIds: ['p1'] }, Object.assign({}, rattle, { poemIds: [] })];
+  let c = J(PP.batchCheck(JSON.stringify({ sentDate: TODAY, rows }), TODAY));
+  assert.equal(c.ready, false);
+  assert.match(c.total, /2 journals, \$6 in fees\. \$1 over your November budget/);
+  rows[1].poemIds = ['p1', 'p2'];
+  c = J(PP.batchCheck(JSON.stringify({ sentDate: TODAY, rows }), TODAY));
+  assert.equal(c.ready, true);
+  assert.equal(PP.logBatch(JSON.stringify({ sentDate: TODAY, rows }), TODAY), '2');
+  const d = J(PP.json());
+  assert.equal(d.submissions.length, 3);
+  assert.ok(d.journals.some((j) => j.dirId === 'rattle'));
+});
+
+test('1.3 the plan: within budget, adjustable, and journals can be added from it', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  PP.savePlan('{"count":5,"focus":["black"]}');
+  const m = J(PP.planModel(JSON.stringify({ month: '2027-01', budget: '10', skip: [] }), TODAY));
+  assert.equal(m.count, 5);
+  assert.deepEqual(m.focus, ['black']);
+  assert.ok(m.picks.length > 0 && m.picks.length <= 5);
+  assert.ok(m.picks.reduce((t, x) => t + (Number(x.fee) || 0), 0) <= 10);
+  const skipped = J(PP.planModel(JSON.stringify({ month: '2027-01', budget: '10', skip: [m.picks[0].key] }), TODAY));
+  assert.ok(!skipped.picks.some((x) => x.key === m.picks[0].key));
+  const fresh = m.picks.filter((x) => !x.journalId).map((x) => x.dirId);
+  assert.equal(PP.addPlanned(JSON.stringify(fresh), TODAY), String(fresh.length));
+  assert.equal(PP.addPlanned(JSON.stringify(fresh), TODAY), '0');
+});

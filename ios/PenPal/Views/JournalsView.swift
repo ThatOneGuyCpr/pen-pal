@@ -59,6 +59,15 @@ struct JournalsView: View {
                 }
             }
             Section {
+                NavigationLink(value: PlanRoute()) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Plan the month").font(F.sans(16, .semibold))
+                            Text("A send list for your poems and budget").font(F.sans(13.5)).foregroundStyle(P.muted)
+                        }
+                    } icon: { Image(systemName: "checklist").foregroundStyle(P.blue) }
+                }
+                .listRowBackground(P.panel)
                 NavigationLink(value: FindRoute()) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
@@ -81,6 +90,7 @@ struct JournalsView: View {
         }
         .navigationDestination(for: JournalRoute.self) { r in JournalDetailView(id: r.id) }
         .navigationDestination(for: FindRoute.self) { _ in FindView() }
+        .navigationDestination(for: PlanRoute.self) { _ in PlanView() }
         .sheet(item: Binding(get: { adding.map { EditTarget(form: $0) } }, set: { adding = $0?.form })) { t in
             JournalEditView(form: t.form)
         }
@@ -158,6 +168,14 @@ struct JournalDetailView: View {
                     }
                     .background(P.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
+                    if !j.rules.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("How they want it sent").font(F.sans(13, .semibold)).foregroundStyle(P.muted)
+                            RuleRows(rows: j.rules)
+                        }
+                        .card()
+                    }
+
                     if !j.notes.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Your notes").font(F.sans(13, .semibold)).foregroundStyle(P.muted)
@@ -201,7 +219,7 @@ struct JournalDetailView: View {
         .background(P.bg)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: Binding(get: { editing.map { EditTarget(form: $0) } }, set: { editing = $0?.form })) { t in
-            JournalEditView(form: t.form)
+            JournalEditView(form: t.form, directorySays: store.journal(id)?.dirRules ?? "")
         }
         .sheet(item: $send) { t in SendSheet(journalId: t.id) }
     }

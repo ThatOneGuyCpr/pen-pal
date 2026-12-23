@@ -17,6 +17,8 @@
     subFilter: 'pending', poemFilter: 'all', poemQuery: '',
     findQuery: '', findSel: '', findPoem: '', findMore: false, find: L.normalizeFindOpts({ when: 'soon' }),
     budgetMonth: L.todayLocal().slice(0, 7),
+    kitDraft: null, // what is typed on Submission kit and not saved yet
+    planMonth: '', planPoems: null, planSkip: [], planBudget: '',
   };
 
   const $ = (s, r) => (r || document).querySelector(s);
@@ -153,7 +155,7 @@
       const b = await r.json();
       const was = server.lastCopyOk;
       server = { folder: b.backupFolder || '', folderSet: !!b.backupFolder, lastCopyOk: b.mirror ? b.mirror.ok : null, lastCopyAt: b.mirror ? b.mirror.when : '', lastError: b.mirror ? b.mirror.error : '' };
-      if (was !== server.lastCopyOk) render();
+      if (was !== server.lastCopyOk && !editing()) render();
     } catch (e) { /* the server answers /api/data too; settings are optional */ }
   }
 
@@ -239,6 +241,8 @@
     journals: '<path d="M4 5.5C6.5 4.5 9 4.5 12 6c3-1.5 5.5-1.5 8-.5V19c-2.5-1-5-1-8 .5-3-1.5-5.5-1.5-8-.5z"/><path d="M12 6v13.5"/>',
     poems: '<path d="M4 20l4.2-1L19 8.2 15.8 5 5 15.8z"/><path d="M13.5 7.3l3.2 3.2"/>',
     subs: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M3.5 7l8.5 6 8.5-6"/>',
+    plan: '<path d="M4 6.5l1.5 1.5L8 5M4 12.5L5.5 14 8 11M4 18.5L5.5 20 8 17"/><path d="M12 7h8M12 13h8M12 19h8"/>',
+    kit: '<path d="M4 8.5h16V19H4z"/><path d="M9 8.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v2.5"/><path d="M4 13h16M12 11.5v3"/>',
     books: '<path d="M6 3h9l3 3v15H6z"/><path d="M15 3v3h3"/><path d="M9 11h6M9 14.5h6"/>',
     budget: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.6 9.6c-.4-.8-1.4-1.3-2.6-1.3-1.5 0-2.6.8-2.6 1.9 0 2.6 5.3 1.3 5.3 3.9 0 1.1-1.2 1.9-2.7 1.9-1.3 0-2.3-.5-2.7-1.4"/>',
     insights: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -253,9 +257,11 @@
   const TABS = [
     ['desk', 'Desk'],
     ['find', 'Find journals'],
+    ['plan', 'Plan the month'],
     ['journals', 'My journals'],
     ['poems', 'Poems'],
     ['subs', 'Submissions'],
+    ['kit', 'Submission kit'],
     ['books', 'Manuscripts'],
     ['budget', 'Fee budget'],
     ['insights', 'Insights'],
@@ -286,7 +292,7 @@
   function render() {
     applyTheme();
     renderNav();
-    const v = { desk: viewDesk, find: viewFind, subs: viewSubs, poems: viewPoems, journals: viewJournals, books: viewBooks, budget: viewBudget, insights: viewInsights, calendar: viewCalendar, import: viewImport, export: viewExport, settings: viewSettings }[tab];
+    const v = { desk: viewDesk, find: viewFind, plan: viewPlan, kit: viewKit, subs: viewSubs, poems: viewPoems, journals: viewJournals, books: viewBooks, budget: viewBudget, insights: viewInsights, calendar: viewCalendar, import: viewImport, export: viewExport, settings: viewSettings }[tab];
     $('#view').innerHTML = v();
     syncUndoButtons();
   }
@@ -326,7 +332,7 @@
   function viewDesk() {
     const t = today();
     let html = pageHead(longDate(t), 'Your desk',
-      '<button data-tab="find">' + icon('find', 16) + 'Find journals</button><button class="primary" data-act="new-sub">Log a submission</button>');
+      '<button data-tab="find">' + icon('find', 16) + 'Find journals</button><button data-act="batch">Log several</button><button class="primary" data-act="new-sub">Log a submission</button>');
     if (!data.poems.length) {
       html += '<section class="card note"><h2>Start here</h2><ol style="margin:0 0 12px;padding-left:20px">' +
         '<li><b>Poems:</b> add your titles. Titles and notes only, never the poems themselves.</li>' +
@@ -337,15 +343,16 @@
 
     // what needs doing
     const rows = [];
-    for (const a of L.withdrawAlerts(data)) {
-      for (const s of a.submissions) {
-        const jn = s.journal ? s.journal.name : '(deleted journal)';
-        rows.push(needRow('Withdraw', 'red',
-          '<b>' + esc(q(a.poem.title)) + '</b> was accepted ' + (a.placedAt === 'elsewhere' ? 'elsewhere' : 'by ' + esc(a.placedAt)) + '. ' + esc(jn) + ' still has it' +
-          (s.sub.sentDate ? ' <span class="sub">(sent ' + fmtDate(s.sub.sentDate) + ')</span>' : '') + '.' +
-          (s.multiPoem ? ' <span class="sub">Only this poem comes out; the rest of that submission stays.</span>' : ''),
-          sbtn('Copy note', 'copy-withdraw', attr('sub', s.sub.id) + attr('poem', a.poem.id)) + sbtn('Mark withdrawn', 'withdraw', attr('sub', s.sub.id) + attr('poem', a.poem.id), true)));
-      }
+    for (const w of L.withdrawals(data, dir)) {
+      const jn = w.journal ? w.journal.name : '(deleted journal)';
+      const one = w.poems.length === 1;
+      const where = w.placedAt.map((x) => (x === 'elsewhere' ? 'elsewhere' : 'by ' + x)).join(' and ');
+      const rest = L.activePoemIds(w.sub).length - w.poems.length;
+      rows.push(needRow('Withdraw', 'red',
+        '<b>' + esc(w.poems.map((x) => q(x.title)).join(', ')) + '</b> ' + (one ? 'was' : 'were') + ' accepted ' + esc(where) + '. ' + esc(jn) + ' still has ' + (one ? 'it' : 'them') +
+        (w.sub.sentDate ? ' <span class="sub">(sent ' + fmtDate(w.sub.sentDate) + ')</span>' : '') + '.' +
+        (rest ? ' <span class="sub">Only ' + (one ? 'this poem comes' : 'these come') + ' out; the rest of that submission stays.</span>' : ''),
+        sbtn('Get the note', 'withdraw-help', attr('id', w.sub.id), true) + sbtn('Already told them', 'withdraw-done', attr('id', w.sub.id))));
     }
     for (const a of L.entryAlerts(data)) {
       for (const e of a.entries) {
@@ -529,7 +536,9 @@
           '<span class="l">' + esc(e.note.split('. ')[0].replace(/\.$/, '')) + '.</span><span class="chips">' + chips.join('') + '</span></button></li>';
       }).join('') + '</ul>'
       : '<div class="empty">' + (fitsName ? 'No journals here fit ' + esc(q(fitsName)) + ' with these filters.' : 'No journals match. Try fewer filters or other words.') + '</div>';
-    const outside = '<section class="card" style="margin-top:14px"><h3>Not finding it here?</h3><p class="hint">The big databases have thousands more. These open a search on their sites' +
+    const undated = o.when === 'any' ? 0 : L.searchDirectory(dir, data, Object.assign({}, o, { q: ui.findQuery, poemId: ui.findPoem, when: 'any' }), t).filter((r) => r.state.kind === 'unknown').length;
+    const undatedNote = undated ? '<p class="hint" style="margin:12px 2px 0">' + undated + ' more match' + (undated === 1 ? 'es' : '') + ' but ' + (undated === 1 ? 'its' : 'their') + ' reading dates are not confirmed. <button class="link" data-act="find-when" data-when="any">Show them too</button></p>' : '';
+    const outside = undatedNote + '<section class="card" style="margin-top:14px"><h3>Not finding it here?</h3><p class="hint">The big databases have thousands more. These open a search on their sites' +
       (ui.findQuery ? ' for <b>' + esc(ui.findQuery) + '</b>' : '') + '. When you find one, copy its guidelines link and use "Add from a link".</p><div class="btnrow">' +
       '<a class="btn small" href="' + esc(links.chillSubs) + '" target="_blank" rel="noopener noreferrer">Search Chill Subs</a>' +
       '<a class="btn small" href="' + esc(links.pw) + '" target="_blank" rel="noopener noreferrer">Search Poets &amp; Writers</a>' +
@@ -540,19 +549,22 @@
   function findDetail(r, t) {
     if (!r) return '';
     const e = r.entry;
-    const period = e.yearRound ? 'Open all year' : e.windows.length ? L.windowsText(e.windows) + ', every year' : 'Changes; check their site';
+    const period = L.periodText(e, t);
     const ready = data.poems.filter((p) => L.poemState(data, p) === 'ready');
     const unseen = r.mine ? ready.filter((p) => !data.submissions.some((s) => s.journalId === r.mine.id && s.poemIds.includes(p.id))) : ready;
     const hist = r.mine
       ? (r.sent ? 'You have sent here ' + r.sent + ' time' + (r.sent === 1 ? '' : 's') + '. ' : 'Nothing sent here yet. ') + unseen.length + ' of your ready poems have not been seen by this journal.'
       : 'Not in your journals yet. ' + unseen.length + ' ready poem' + (unseen.length === 1 ? '' : 's') + ' could go here.';
-    const changes = r.mine ? L.dirChanges(r.mine, e) : [];
+    const changes = r.mine ? L.dirChanges(r.mine, e, t) : [];
+    const rules = L.rulesFor(r.mine, e);
+    const limits = L.limitsInWords(e);
     const kicker = e.focus.map(L.focusLabel).concat(e.format.map((f) => (f === 'print' ? 'Print' : 'Online')), e.tags).join(' · ') || 'Poetry';
     return '<section class="card detail">' +
       '<span class="kicker" style="display:block;font:500 12px var(--mono);color:var(--muted);letter-spacing:.04em;text-transform:uppercase">' + esc(kicker) + '</span>' +
       '<h2 style="font-size:1.6rem;margin:6px 0 4px">' + esc(e.name) + '</h2>' +
       (safeUrl(e.url) ? '<a href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer" style="font-size:13.5px">' + esc(e.url.replace(/^https?:\/\//, '')) + '</a>' : '') +
       '<p style="margin:12px 0 6px;font-size:14px;color:var(--ink2)">' + esc(e.note) + '</p>' +
+      (limits.length ? '<p style="margin:0 0 8px">' + limits.map((x) => chip('blue', x)).join(' ') + '</p>' : '') +
       '<div class="facts">' +
       [['Reading period', period], ['Fee', feeText(e.fee) + (e.feeNote ? '. ' + e.feeNote : '')], ['Poems per submission', e.maxPoems ? 'Up to ' + e.maxPoems : 'Not stated'],
         ['Simultaneous', YN_TEXT[e.simSubs]], ['Pays', payText(e)],
@@ -561,6 +573,7 @@
       (changes.length ? '<div class="dirchanges"><b>Newer details in the directory</b> <span class="sub">(checked ' + fmtDate(e.checked) + '). Your copy stays as it is unless you take them.</span>' +
         '<table class="mini"><thead><tr><th></th><th>Yours</th><th>Directory</th></tr></thead><tbody>' + changes.map((c) => '<tr><th>' + esc(c.label) + '</th><td>' + esc(c.mine) + '</td><td>' + esc(c.theirs) + '</td></tr>').join('') + '</tbody></table>' +
         '<div class="btnrow"><button class="small primary" data-act="dir-take" data-id="' + esc(e.id) + '">Use these details</button><button class="small" data-act="dir-keep" data-id="' + esc(e.id) + '">Keep mine</button></div></div>' : '') +
+      (L.hasRules(rules) ? '<details class="morefilters" style="margin-top:14px"><summary>How they want it sent</summary>' + ruleList(rules) + '</details>' : '') +
       '<div class="yourhist"><b>Your history here:</b> ' + esc(hist) + '</div>' +
       '<div class="btnrow" style="margin-top:16px">' +
       (r.mine ? '<button class="primary" data-act="new-sub" data-journal="' + esc(r.mine.id) + '"' + (ui.findPoem ? ' data-poem="' + esc(ui.findPoem) + '"' : '') + '>Send poems</button><button data-act="edit-journal" data-id="' + esc(r.mine.id) + '">Your notes on it</button>' + (r.mine.alwaysOpen ? '' : bellButton(r.mine, true))
@@ -568,6 +581,10 @@
           (ui.findPoem ? '<button data-act="find-add-send" data-id="' + esc(e.id) + '" data-poem="' + esc(ui.findPoem) + '">Add and send ' + esc(q(L.poemById(data, ui.findPoem).title)) + '</button>' : '')) +
       (safeUrl(e.url) ? '<a class="btn quiet" href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div>' +
       '<p class="sub" style="margin:12px 0 0">Checked ' + (e.checked ? fmtDate(e.checked) : 'by hand') + ' against the journal\'s own guidelines. Details change; read them before you send.</p></section>';
+  }
+  // A journal's format rules in words.
+  function ruleList(r) {
+    return '<table class="mini"><tbody>' + L.rulesInWords(r).map(([k, v]) => '<tr><th style="white-space:nowrap">' + esc(k) + '</th><td>' + esc(v) + '</td></tr>').join('') + '</tbody></table>';
   }
   // Directory: the copy in the app, or a newer one Pen Pal downloaded (desktop: through the server).
   async function loadDir() {
@@ -634,6 +651,88 @@
       },
       (form) => $('[name=url]', form).focus()
     );
+  }
+
+  // ----- Plan the month
+  const KIND_TAG = { long: ['muted', 'Long shot'], quick: ['blue', 'Quick reply'], steady: ['plain', 'Steady'] };
+  function currentPlan() {
+    const t = today();
+    if (ui.planMonth < t.slice(0, 7)) ui.planMonth = L.planDefaultMonth(t);
+    return L.planMonth(data, dir, { month: ui.planMonth, budget: ui.planBudget === '' ? undefined : ui.planBudget, poemIds: ui.planPoems || undefined, skip: ui.planSkip }, t);
+  }
+  function viewPlan() {
+    const t = today();
+    const p = currentPlan();
+    const name = L.monthName(p.month), mon = name.split(' ')[0];
+    const pr = p.prefs;
+    const months = [0, 1, 2, 3, 4, 5].map((i) => L.addMonths(t.slice(0, 7), i));
+    const set = L.budgetFor(data.settings, p.month);
+    const poems = data.poems.filter((x) => L.poemState(data, x) !== 'published').sort((a, b) => a.title.localeCompare(b.title));
+    const using = new Set(ui.planPoems || poems.filter((x) => ['ready', 'out'].includes(L.poemState(data, x))).map((x) => x.id));
+    let html = pageHead(name, 'Plan the month', p.picks.length ? '<button data-act="plan-add">Add all to my journals</button><button class="primary" data-act="plan-log">Log these as sent</button>' : '');
+    const left = '<section class="card"><div class="planform">' +
+      '<label>Month<select id="planMonth">' + months.map((m) => '<option value="' + m + '"' + (m === p.month ? ' selected' : '') + '>' + esc(L.monthName(m)) + '</option>').join('') + '</select></label>' +
+      '<label>Submissions this month<input id="planCount" type="number" min="1" max="30" value="' + pr.count + '"></label>' +
+      '<label>Poems in each<input id="planPacket" type="number" min="1" max="10" value="' + pr.perPacket + '"></label>' +
+      '<label>Fee budget ($)<input id="planBudget" type="number" min="0" step="1" placeholder="' + (set === null ? 'No limit' : set + ' (your budget)') + '" value="' + esc(ui.planBudget) + '"></label></div>' +
+      '<label class="check"><input id="planFree" type="checkbox"' + (pr.freeOnly ? ' checked' : '') + '> Only journals that are free to submit to</label>' +
+      '<details class="morefilters"><summary>Poems to send <span class="count">' + poems.filter((x) => using.has(x.id)).length + '</span></summary><div class="btnrow" style="margin-top:10px">' +
+      (poems.length ? poems.map((x) => '<button class="toggle" data-act="plan-poem" data-id="' + esc(x.id) + '" aria-pressed="' + using.has(x.id) + '">' + esc(x.title) + '</button>').join('') : '<span class="sub">Add your poem titles on the Poems tab first.</span>') + '</div></details>' +
+      '<details class="morefilters"' + (pr.focus.length ? '' : ' open') + '><summary>Favor journals looking for' + (pr.focus.length ? ' <span class="count">' + pr.focus.length + '</span>' : '') + '</summary><div class="btnrow" style="margin-top:10px">' +
+      L.FOCUS.map(([k, label]) => '<button class="toggle" data-act="plan-focus" data-key="' + k + '" aria-pressed="' + pr.focus.includes(k) + '">' + esc(label) + '</button>').join('') + '</div>' +
+      '<p class="hint" style="margin:10px 0 0">Journals that only take work from certain writers are left out unless you pick that group here. Your picks stay in your own data file.</p></details></section>';
+    const total = p.sent + p.picks.length;
+    let list = '<section class="card"><div class="cardhead"><h2>' + (p.picks.length ? 'Suggested for ' + esc(mon) : 'Nothing to suggest') + '</h2><span class="sub">' +
+      (p.picks.length ? plural(p.picks.length, 'journal') + ', ' + (money(p.feeTotal) || '$0') + ' in known fees' + (p.left === null ? '' : ' of ' + money(p.left) + ' left') : '') + '</span></div>';
+    if (p.sent) list += '<p class="hint" style="margin-top:-4px">You have sent ' + p.sent + ' in ' + esc(mon) + ' so far' + (p.picks.length ? '. These would bring you to ' + total + '.' : p.goal ? '.' : ', which meets the number you set. Raise it to see more.') + '</p>';
+    if (!p.picks.length && !(p.sent && !p.goal)) list += '<p class="quiet-line">' + (!p.poems ? 'No poems are marked Ready. Mark some on the Poems tab, or pick them on the left.' : 'No journal with confirmed dates fits these settings. Try a higher budget, or turn off "free only".') + '</p>';
+    list += '<ul class="planlist">' + p.picks.map((x) => {
+      const [cls, word] = KIND_TAG[x.kind];
+      return '<li><div class="d">' + shortDate(x.sendBy) + '<span>send by</span></div><div class="what"><div class="t"><b>' + esc(x.name) + '</b> ' + chip(cls, word) + ' ' + chip('plain', x.fee === null ? 'Fee: check' : feeText(x.fee)) + '</div>' +
+        (x.reasons.length ? '<div class="sub">' + esc(x.reasons.join('; ').replace(/^./, (c) => c.toUpperCase())) + '.</div>' : '') +
+        '<div style="font-size:13.5px;margin-top:3px">' + esc(titlesOf(x.poemIds)) + '</div>' + (x.notes.length ? '<div class="sub">' + esc(x.notes.join(' ')) + '</div>' : '') +
+        '<div class="btnrow" style="margin-top:8px">' + (x.opens && x.opens > t ? '' : sbtn('Send', 'plan-send', attr('key', x.key), true)) + sbtn('Not this one', 'plan-skip', attr('key', x.key)) +
+        (safeUrl(x.url) ? '<a class="btn small quiet" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div></div></li>';
+    }).join('') + '</ul>' +
+      '<p class="sub" style="margin:12px 0 0">' + (p.more ? p.more + ' more could work. ' : '') + (p.unknownDates ? p.unknownDates + ' were left out because their reading dates are not confirmed. ' : '') +
+      (ui.planSkip.length ? '<button class="link" data-act="plan-unskip">Bring back the ' + ui.planSkip.length + ' you passed on</button>' : '') + '</p></section>';
+    return html + '<p class="hint" style="margin-top:-8px">Pen Pal mixes a few long shots with places that answer fast, stays inside your budget and spreads your poems around. Nothing is sent or logged until you say so.</p>' +
+      '<div class="plan"><div>' + left + '</div><div>' + list + '</div></div>';
+  }
+  function planPrefs(fields) { L.savePlanPrefs(data, fields); commitQuiet(); }
+  const planDraft = (x) => ({ journalId: x.journalId, dirId: x.journalId ? '' : x.dirId, name: x.name, feePaid: x.fee === null ? '' : String(x.fee), poemIds: x.poemIds.slice(), notes: '' });
+  function planJournal(x) {
+    if (x.journalId) return x.journalId;
+    const e = dir.journals.find((y) => y.id === x.dirId);
+    const j = L.dirToJournal(e, today(), dir.checked);
+    data.journals.push(j);
+    return j.id;
+  }
+
+  // ----- Submission kit
+  const KIT_BIOS = [['bioShort', 'Short bio', 'For journals with a tight limit. Aim for 50 words or fewer.', 3], ['bio', 'Standard bio', 'Used unless a journal sets a limit. 50 to 100 words, third person.', 4], ['bioLong', 'Long bio', 'For features and readings. Optional.', 5]];
+  const kitNow = () => Object.assign({}, L.normalizeKit(data.settings.kit), ui.kitDraft || {});
+  const kitSample = (k) => {
+    const j = data.journals[0] || dir.journals[0] || { name: 'The Journal' };
+    const tmp = Object.assign({}, data, { settings: Object.assign({}, data.settings, { kit: k }) });
+    const ps = data.poems.filter((p) => L.poemState(data, p) !== 'published').slice(0, 3).map((p) => p.id);
+    return { name: j.name, body: L.buildLetter(tmp, j, L.rulesFor(j, L.dirEntryFor(dir, j)), ps, { simultaneous: true }).body };
+  };
+  function viewKit() {
+    const k = kitNow();
+    const s = kitSample(k);
+    const wc = (key) => { const n = L.wordCount(k[key]); return n + ' word' + (n === 1 ? '' : 's'); };
+    return pageHead('Your bio and cover letter', 'Submission kit', '<span class="sub" id="kitState" style="align-self:center">' + (ui.kitDraft ? 'Not saved yet' : '') + '</span><button class="primary" data-act="kit-save">Save kit</button>') +
+      '<div class="desk"><div><section class="card"><h2>About you</h2>' +
+      '<div class="row2"><label>Name you publish under<input data-kit="name" maxlength="120" value="' + esc(k.name) + '"></label><label>Email<input data-kit="email" type="email" maxlength="200" value="' + esc(k.email) + '"></label></div>' +
+      '<label>Social handles<input data-kit="handles" maxlength="400" placeholder="Instagram: @you" value="' + esc(k.handles) + '"></label>' +
+      KIT_BIOS.map(([key, label, hint, rows]) => '<label>' + label + ' <span class="sub" data-wc="' + key + '" style="font-weight:400">' + wc(key) + '</span><textarea data-kit="' + key + '" rows="' + rows + '" maxlength="6000">' + esc(k[key]) + '</textarea></label><p class="hint" style="margin-top:-8px">' + hint + '</p>').join('') + '</section>' +
+      '<section class="card"><div class="cardhead"><h2>Cover letter</h2><span class="grow"></span>' + (k.letter && k.letter !== L.DEFAULT_LETTER ? '<button class="small" data-act="kit-letter-reset">Use Pen Pal\'s letter</button>' : '') + '</div>' +
+      '<label>Letter<textarea data-kit="letter" class="letter" rows="14" maxlength="8000">' + esc(k.letter || L.DEFAULT_LETTER) + '</textarea></label>' +
+      '<p class="hint" style="margin:-4px 0 6px">Words in braces are filled in for each journal. Click one to add it.</p><div class="btnrow">' +
+      L.LETTER_FIELDS.map(([f, what]) => '<button class="small mono" data-act="kit-insert" data-field="' + f + '" title="' + esc(what) + '">' + f + '</button>').join('') + '</div></section></div>' +
+      '<div><section class="card"><div class="cardhead"><h2>How it reads</h2><span class="sub">for ' + esc(s.name) + '</span></div><div class="letterview" id="kitPreview">' + esc(s.body) + '</div></section>' +
+      '<section class="card note"><h3>Where this is used</h3><p style="margin:0;font-size:14px">When you send poems, Pen Pal picks the bio that fits the journal\'s limit and writes the letter for you to copy. Your bio and letter are saved with your data, so they are on your iPhone too. Poems themselves are never stored.</p></section></div></div>';
   }
 
   // ----- Fee budget
@@ -737,7 +836,7 @@
       '<h3 style="margin-top:16px">Title bar</h3><div class="choice" role="radiogroup" aria-label="Title bar">' +
       radio('titleBar', 'custom', 'Pen Pal title bar', info.titleBar !== 'windows') + radio('titleBar', 'windows', 'Standard Windows title bar', info.titleBar === 'windows') + '</div>' +
       '<p class="hint">' + (info.desktop ? 'Takes effect the next time you open Pen Pal. ' : 'This applies to the PenPal.exe app. ') +
-      'The standard Windows bar keeps Snap layouts (hover the maximize button) and Win+arrow snapping, which a custom bar cannot offer.</p></section>' +
+      'Both work with Snap layouts and Win+arrow keys.</p></section>' +
       '<section class="card"><h2>Reminders</h2>' +
       '<label>Suggest a follow-up after this many days<input id="followUpDays" type="number" min="14" max="365" step="1" value="' + st.followUpDays + '"></label>' +
       '<p class="hint" style="margin-top:-6px">Used when Pen Pal does not know a journal\'s usual reply time from your history or your notes on it.</p>' +
@@ -813,6 +912,10 @@
     checkReminders();
   }
   // Every few seconds (and when the window comes back into focus): has the file changed underneath us?
+  const editing = () => {
+    const el = document.activeElement;
+    return $('#dlg').open || !!(el && el.closest && el.closest('#view') && /^(input|textarea|select)$/i.test(el.tagName) && !/^(checkbox|radio|file)$/.test(el.type || ''));
+  };
   async function watchFile() {
     if (!data || sync.busy || conflict || document.visibilityState === 'hidden') return;
     let st;
@@ -825,7 +928,7 @@
     sync.conflicts = st.conflicts || [];
     sync.lost = st.lost || null;
     if (JSON.stringify([sync.conflicts, sync.lost]) !== before) renderSyncNote();
-    if (st.saveId === data.saveId || st.lost || dirty || saving) return; // mid-edit: the next save is refused and offers a reload
+    if (st.saveId === data.saveId || st.lost || dirty || saving || editing()) return; // mid-edit: the next save is refused and offers a reload
     try { await reloadData('Updated with changes ' + (savedText(st) || 'saved elsewhere') + '.'); } catch (e) { /* try again next time */ }
   }
   function renderSyncNote() {
@@ -1103,7 +1206,7 @@
       '<label class="sub" style="margin:0">Show <select id="subFilter" style="width:auto">' +
       [['all', 'All'], ['pending', 'Pending'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']]
         .map((o) => '<option value="' + o[0] + '"' + (ui.subFilter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
-      '<button class="primary" data-act="new-sub">Log a submission</button></div>';
+      '<button data-act="batch">Log several</button><button class="primary" data-act="new-sub">Log a submission</button></div>';
     if (!rows.length) {
       return html + '<div class="empty">' + (data.submissions.length ? 'Nothing with that status.' : 'No submissions yet. Log one when you send poems out.') + '</div>';
     }
@@ -1116,7 +1219,7 @@
         }
         const acc = L.acceptedPoemIdsOf(s);
         const poems = s.status === 'accepted' && acc.length < L.activePoemIds(s).length
-          ? 'Accepted: ' + titlesOf(acc) + '<div class="sub">Also sent: ' + esc(titlesOf(s.poemIds.filter((id) => !acc.includes(id)))) + '</div>'
+          ? 'Accepted: ' + esc(titlesOf(acc)) + '<div class="sub">Also sent: ' + esc(titlesOf(s.poemIds.filter((id) => !acc.includes(id)))) + '</div>'
           : esc(titlesOf(s.status === 'accepted' ? acc : s.poemIds));
         const withdrawn = s.withdrawnPoemIds.length && s.status === 'pending' ? '<div class="sub">Withdrawn: ' + esc(titlesOf(s.withdrawnPoemIds)) + '</div>' : '';
         return '<tr><td class="nowrap">' + (s.sentDate ? fmtDate(s.sentDate) : '') + '</td><td><b>' + esc(journalName(s.journalId)) + '</b>' +
@@ -1280,6 +1383,7 @@
       '<div class="row2"><label>Pays writers?<select name="pays"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label>' +
       '<label>Takes reprints?<select name="reprints"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label></div>' +
       '<label>Notes<textarea name="notes" rows="3" maxlength="5000" placeholder="Rights, typical response time, editor names">' + esc(j.notes) + '</textarea></label>' +
+      rulesFields(j, L.dirEntryFor(dir, j)) +
       actionsHtml({ del: !!id }),
       (fd, action, form) => {
         if (action === 'delete') {
@@ -1300,7 +1404,7 @@
         let url = String(fd.get('url')).trim();
         if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
         const fields = { name, url, opens: alwaysOpen ? '' : opens, closes: alwaysOpen ? '' : closes, repeat, alwaysOpen, notify: !!fd.get('notify'), extraWindows: repeat === 'yearly' ? ex.windows : [],
-          replyDays: fd.get('replyDays'), pays: fd.get('pays'), reprints: fd.get('reprints'), fee: fd.get('fee'), maxPoems: fd.get('maxPoems'), simSubs: fd.get('simSubs'), notes: String(fd.get('notes')) };
+          replyDays: fd.get('replyDays'), pays: fd.get('pays'), reprints: fd.get('reprints'), fee: fd.get('fee'), maxPoems: fd.get('maxPoems'), simSubs: fd.get('simSubs'), notes: String(fd.get('notes')), rules: readRules(fd) };
         if (id) Object.assign(j, L.normalizeJournal(Object.assign({}, j, fields)));
         else data.journals.push(L.normalizeJournal(Object.assign({ id: L.uid(), checked: preset ? preset.checked : '' }, fields)));
         commit('Saved a journal');
@@ -1325,6 +1429,32 @@
     );
   }
 
+  // Format rules on the journal form. Blank fields fall back to the directory, shown in grey.
+  function rulesFields(j, entry) {
+    const m = L.normalizeRules(j.rules), e = L.normalizeRules(entry && entry.rules);
+    const sel = (name, label, list) => '<label>' + label + '<select name="r_' + name + '"><option value="">' + esc(e[name] ? 'Directory says: ' + (list.find((x) => x[0] === e[name]) || ['', ''])[1] : 'Not stated') + '</option>' +
+      list.map((x) => '<option value="' + x[0] + '"' + (m[name] === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join('') + '</select></label>';
+    const yn = (name, label) => '<label>' + label + '<select name="r_' + name + '"><option value="unknown">' + (e[name] !== 'unknown' ? 'Directory says: ' + e[name] : 'Not stated') + '</option><option value="yes"' + (m[name] === 'yes' ? ' selected' : '') + '>Yes</option><option value="no"' + (m[name] === 'no' ? ' selected' : '') + '>No</option></select></label>';
+    const inp = (name, label, ph, type) => '<label>' + label + '<input name="r_' + name + '"' + (type ? ' type="number" min="1" step="1"' : ' maxlength="300"') + ' placeholder="' + esc(e[name] || ph || '') + '" value="' + esc(m[name] === null ? '' : m[name]) + '"></label>';
+    return '<details class="morefilters" style="margin:0 0 12px"' + (L.hasRules(m) ? ' open' : '') + '><summary>How they want it sent</summary>' +
+      '<p class="hint">Copy these from their guidelines. Pen Pal turns them into a checklist when you send.' + (L.hasRules(e) ? ' Anything you leave blank uses what the directory says.' : '') + '</p>' +
+      '<div class="row2">' + sel('via', 'Send by', L.VIA) + inp('sendTo', 'Email address') + '</div>' +
+      '<div class="row2">' + inp('subject', 'Subject line they ask for') + sel('letterIn', 'Cover letter goes', L.LETTER_PLACES) + '</div>' +
+      '<div class="row2">' + inp('font', 'Font', 'Times New Roman') + inp('size', 'Size', '12') + '</div>' +
+      '<div class="row2">' + sel('spacing', 'Line spacing', L.SPACINGS) + sel('files', 'Files', L.FILE_RULES) + '</div>' +
+      '<fieldset><legend>File types they take</legend><div class="btnrow" style="gap:14px">' + L.FILE_TYPES.map((x) => '<label class="check" style="margin:0"><input type="checkbox" name="r_types" value="' + x + '"' + (m.types.includes(x) ? ' checked' : '') + '> .' + x + '</label>').join('') + '</div>' +
+      (e.types.length && !m.types.length ? '<p class="sub" style="margin:8px 0 0">Directory says: ' + e.types.map((x) => '.' + x).join(', ') + '</p>' : '') + '</fieldset>' +
+      '<div class="row2">' + yn('blind', 'Reads blind (no names)?') + yn('nameOnPages', 'Name on every page?') + '</div>' +
+      '<div class="row2">' + inp('bioWords', 'Bio limit (words)', '', 1) + inp('maxPages', 'Most pages in all', '', 1) + '</div>' +
+      '<div class="row2">' + inp('pagesPerPoem', 'Most pages per poem', '', 1) + inp('maxLines', 'Most lines per poem', '', 1) + '</div>' +
+      inp('withdraw', 'How to withdraw a poem') + inp('other', 'Anything else they ask for') + '</details>';
+  }
+  function readRules(fd) {
+    const r = { types: fd.getAll('r_types') };
+    for (const k of ['via', 'sendTo', 'subject', 'letterIn', 'font', 'size', 'spacing', 'files', 'blind', 'nameOnPages', 'bioWords', 'maxPages', 'pagesPerPoem', 'maxLines', 'withdraw', 'other']) r[k] = String(fd.get('r_' + k) || '');
+    return L.normalizeRules(r);
+  }
+
   function subDialog(id, preset) {
     preset = preset || {};
     if (!data.poems.length || !data.journals.length) {
@@ -1332,11 +1462,11 @@
       return;
     }
     const existing = id ? data.submissions.find((s) => s.id === id) : null;
-    const s = existing || { poemIds: preset.poemId ? [preset.poemId] : [], journalId: preset.journalId || '', sentDate: today(), feePaid: null, notes: '' };
+    const s = existing || { poemIds: preset.poemIds || (preset.poemId ? [preset.poemId] : []), journalId: preset.journalId || '', sentDate: today(), feePaid: null, notes: '' };
     const order = { ready: 0, draft: 1, out: 2, published: 3 };
     const poems = data.poems.map((p) => ({ p, state: L.poemState(data, p) })).sort((a, b) => order[a.state] - order[b.state] || a.p.title.localeCompare(b.p.title));
     openDialog(
-      '<h2>' + (existing ? 'Edit submission' : 'Log a submission') + '</h2>' +
+      '<h2>' + (existing ? 'Edit submission' : 'Send poems') + '</h2>' + (existing ? '' : '<div class="sendgrid"><div>') +
       '<label>Journal<select name="journalId" required><option value="">Choose a journal…</option>' +
       data.journals.slice().sort((a, b) => a.name.localeCompare(b.name)).map((j) => '<option value="' + esc(j.id) + '">' + esc(j.name) + '</option>').join('') + '</select></label>' +
       '<fieldset><legend>Poems sent</legend>' +
@@ -1344,7 +1474,8 @@
       '<div class="row2"><label>Date sent<input type="date" name="sentDate" required value="' + esc(s.sentDate) + '"></label>' +
       '<label>Fee paid ($)<input type="number" name="feePaid" min="0" step="0.01" value="' + (s.feePaid === null || s.feePaid === undefined ? '' : s.feePaid) + '"></label></div>' +
       '<label>Notes<textarea name="notes" rows="2" maxlength="5000">' + esc(s.notes) + '</textarea></label>' +
-      '<ul class="warns" id="warns" aria-live="polite"></ul>' + actionsHtml({ del: !!existing, save: existing ? 'Save' : 'Log it' }),
+      '<ul class="warns" id="warns" aria-live="polite"></ul>' + (existing ? '' : '</div><div id="helper"></div></div>') +
+      actionsHtml({ del: !!existing, save: existing ? 'Save' : 'I sent it. Log it' }),
       (fd, action, form) => {
         if (action === 'delete') {
           if (!confirm('Delete this submission record?')) return false;
@@ -1372,7 +1503,10 @@
         const warns = () => {
           const draft = { id: id || undefined, poemIds: Array.from(form.querySelectorAll('[name=poem]:checked')).map((c) => c.value), journalId: jSel.value, sentDate: $('[name=sentDate]', form).value, feePaid: fee.value };
           $('#warns', form).innerHTML = L.checkSubmission(data, draft, today()).map((m) => '<li>' + esc(m) + '</li>').join('');
+          if (!existing) helper.update(draft.journalId, draft.poemIds);
         };
+        const helper = existing ? null : sendHelper($('#helper', form));
+        if (helper) $('#dlg').classList.add('wide');
         fee.addEventListener('input', () => { fee.dataset.touched = '1'; warns(); });
         jSel.addEventListener('change', () => {
           const j = L.journalById(data, jSel.value);
@@ -1383,6 +1517,167 @@
         if (!existing && s.journalId) { const j = L.journalById(data, s.journalId); if (j && j.fee !== null) fee.value = j.fee; }
         warns();
       }
+    );
+  }
+
+  // The right side of the send dialog: what this journal asks for, and the letter ready to copy.
+  function sendHelper(el) {
+    const ticked = new Set();
+    let jid = null, ids = [], sim = null, own = ''; // own: a letter you changed by hand
+    const draw = () => {
+      const j = L.journalById(data, jid);
+      if (!j) { el.innerHTML = '<section class="card note" style="margin:0"><h3>Pick a journal</h3><p style="margin:0;font-size:14px">Its format checklist and your cover letter show up here.</p></section>'; return; }
+      const entry = L.dirEntryFor(dir, j);
+      const c = L.sendChecklist(data, j, entry, ids);
+      const letter = L.buildLetter(data, j, c.rules, ids, sim === null ? {} : { simultaneous: sim });
+      const url = safeUrl(j.url);
+      const item = (i) => '<label class="check todo ' + i.level + '"><input type="checkbox" data-tick="' + i.id + '"' + (ticked.has(i.id) ? ' checked' : '') + '><span>' + esc(i.text) + '</span></label>';
+      const asked = c.items.filter((i) => i.level !== 'usual'), usual = c.items.filter((i) => i.level === 'usual');
+      el.innerHTML = '<section class="card"><div class="cardhead"><h3 style="margin:0">Before you send</h3><span class="grow"></span>' + (url ? '<a class="btn small quiet" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div>' +
+        asked.map(item).join('') +
+        (usual.length ? '<p class="sub" style="margin:10px 0 6px">' + (c.known ? 'They do not mention these, so here is the usual practice:' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.') + '</p>' + usual.map(item).join('') : '') + '</section>' +
+        '<section class="card" style="margin:0"><div class="cardhead"><h3 style="margin:0">Cover letter</h3><span class="grow"></span>' + (own ? '<button type="button" class="small quiet" data-h="redo">Start over</button>' : '') + '</div>' +
+        (letter.missing.length ? '<p class="hint" style="margin-top:0">Add ' + esc(letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1')) + ' once in <button type="button" class="link" data-h="kit">Submission kit</button> and this fills itself in.</p>' : '') +
+        '<label class="check"><input type="checkbox" data-h-sim' + (letter.simultaneous ? ' checked' : '') + '> Say it is a simultaneous submission</label>' +
+        (j.simSubs === 'no' ? '<p class="hint" style="margin-top:-4px">They do not take simultaneous submissions.</p>' : '') +
+        '<textarea class="letter" rows="11" aria-label="Cover letter">' + esc(own || letter.body) + '</textarea>' +
+        '<div class="btnrow"><button type="button" class="small primary" data-h="letter">Copy letter</button>' + (letter.bio.text ? '<button type="button" class="small" data-h="bio">Copy bio only</button>' : '') +
+        '<button type="button" class="small" data-h="titles">Copy titles</button>' + (letter.subject ? '<button type="button" class="small" data-h="subject">Copy subject line</button>' : '') + '</div>' +
+        (letter.titleField ? '<p class="sub" style="margin:10px 0 0">If the form asks for a title: ' + esc(letter.titleField) + '</p>' : '') + '</section>';
+      el._letter = letter;
+    };
+    el.addEventListener('change', (ev) => {
+      if (ev.target.dataset.tick) { ev.stopPropagation(); if (ev.target.checked) ticked.add(ev.target.dataset.tick); else ticked.delete(ev.target.dataset.tick); }
+      else if (ev.target.hasAttribute('data-h-sim')) { ev.stopPropagation(); sim = ev.target.checked; own = ''; draw(); }
+      else if (ev.target.classList.contains('letter')) ev.stopPropagation();
+    });
+    el.addEventListener('input', (ev) => { if (ev.target.classList.contains('letter')) own = ev.target.value; });
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-h]');
+      if (!b) return;
+      const h = b.dataset.h, l = el._letter;
+      if (h === 'letter') copyText($('.letter', el).value);
+      else if (h === 'bio') copyText(l.bio.text);
+      else if (h === 'titles') copyText(l.titleField);
+      else if (h === 'subject') copyText(l.subject);
+      else if (h === 'redo') { own = ''; draw(); }
+      else if (h === 'kit') { $('#dlg').close(); tab = 'kit'; render(); $('#view').focus(); }
+    });
+    return { update(j, p) {
+      if (j === jid && p.join() === ids.join() && el.innerHTML) return;
+      if (j !== jid) { ticked.clear(); own = ''; sim = null; } else if (p.join() !== ids.join()) own = '';
+      jid = j; ids = p; draw();
+    } };
+  }
+
+  // ----- log a whole night at once
+  function batchDialog(rows) {
+    if (!data.poems.length) { infoDialog('Add your poems first', '<p>Add your poem titles on the Poems tab, then log where you sent them here.</p>'); return; }
+    const poems = data.poems.map((p) => ({ p, state: L.poemState(data, p) })).filter((x) => x.state !== 'published').sort((a, b) => a.p.title.localeCompare(b.p.title));
+    const drafts = (rows || []).map((r) => Object.assign({ feePaid: '', notes: '' }, r));
+    let common = [];
+    const known = new Map(); // name shown -> { journalId } or { dirId }
+    for (const j of data.journals) known.set(j.name.toLowerCase(), { journalId: j.id, name: j.name, fee: j.fee });
+    for (const e of dir.journals) if (!known.has(e.name.toLowerCase())) known.set(e.name.toLowerCase(), { dirId: e.id, name: e.name, fee: e.fee });
+    const names = Array.from(known.values()).map((x) => x.name).sort((a, b) => a.localeCompare(b));
+    const pick = (attrs, on, title) => '<button type="button" class="toggle pick" ' + attrs + ' aria-pressed="' + on + '">' + esc(title) + '</button>';
+    openDialog(
+      '<h2>Log several submissions</h2><p class="hint" style="margin-top:0">For a night when you sent to a few places. Add each journal, tick what went to it, and save them together.</p>' +
+      '<div class="row2"><label>Date sent<input type="date" name="sentDate" required value="' + today() + '"></label>' +
+      '<label>Add a journal<div class="folderrow"><input id="batchName" list="batchNames" autocomplete="off" placeholder="Start typing a name"><button type="button" class="small" id="batchAdd" style="height:38px">Add</button></div></label></div>' +
+      '<datalist id="batchNames">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+      '<fieldset><legend>Same poems to all of them? Pick them here first</legend><div class="btnrow" id="batchCommon">' + poems.map(({ p }) => pick('data-common="' + esc(p.id) + '"', false, p.title)).join('') + '</div></fieldset>' +
+      '<div id="batchRows"></div><p id="batchTotal" class="hint" aria-live="polite"></p>' + actionsHtml({ save: 'Log them all' }),
+      (fd, action, form) => {
+        const when = String(fd.get('sentDate'));
+        const c = L.checkBatch(data, dir, drafts, when, today());
+        if (!drafts.length) return setErr(form, 'Add at least one journal.');
+        const bad = c.rows.findIndex((r) => !r.ok);
+        if (bad >= 0) return setErr(form, drafts[bad].name + ' has no poems picked. Pick some or remove it.');
+        const res = L.logBatch(data, dir, drafts, when, today());
+        tab = 'subs';
+        ui.subFilter = 'pending';
+        commit('Logged ' + plural(res.logged, 'submission'));
+        toast(plural(res.logged, 'submission') + ' logged' + (res.fees ? ', ' + money(res.fees) + ' in fees' : '') + '.');
+      },
+      (form) => {
+        $('#dlg').classList.add('wide');
+        const box = $('#batchRows', form);
+        const checks = () => {
+          const c = L.checkBatch(data, dir, drafts, $('[name=sentDate]', form).value, today());
+          c.rows.forEach((r, i) => { const w = $('[data-warn="' + i + '"]', box); if (w) w.innerHTML = r.warnings.map((x) => '<li>' + esc(x) + '</li>').join(''); });
+          $('#batchTotal', form).textContent = drafts.length ? plural(drafts.length, 'journal') + ', ' + (money(c.fees) || '$0') + ' in fees' + (c.budget === null ? '' : '. ' + (c.left >= 0 ? money(c.left) + ' of your ' + L.monthName(c.month).split(' ')[0] + ' budget would be left' : money(-c.left) + ' over your ' + L.monthName(c.month).split(' ')[0] + ' budget')) + '.' : '';
+          setErr(form, '');
+        };
+        const draw = () => {
+          box.innerHTML = drafts.map((d, i) => '<section class="card batchrow"><div class="cardhead"><h3 style="margin:0">' + esc(d.name) + '</h3>' + (d.dirId ? '<span class="sub">will be added to your journals</span>' : '') + '<span class="grow"></span>' +
+            '<label class="inline">Fee paid $ <input type="number" min="0" step="0.01" data-fee="' + i + '" value="' + esc(d.feePaid) + '" style="width:84px" aria-label="Fee paid to ' + esc(d.name) + '"></label>' +
+            '<button type="button" class="small" data-drop="' + i + '" aria-label="Remove ' + esc(d.name) + '">Remove</button></div>' +
+            '<div class="btnrow">' + poems.map(({ p }) => pick('data-row="' + i + '" data-poem="' + esc(p.id) + '"', d.poemIds.includes(p.id), p.title)).join('') + '</div><ul class="warns" data-warn="' + i + '"></ul></section>').join('');
+          checks();
+        };
+        const add = () => {
+          const input = $('#batchName', form);
+          const k = known.get(input.value.trim().toLowerCase());
+          if (!input.value.trim()) return;
+          if (!k) { setErr(form, 'No journal by that name in yours or the directory. Add it under My journals first.'); return; }
+          if (drafts.some((d) => d.name === k.name)) { setErr(form, k.name + ' is already on the list.'); return; }
+          drafts.push({ journalId: k.journalId || '', dirId: k.dirId || '', name: k.name, feePaid: k.fee === null || k.fee === undefined ? '' : String(k.fee), poemIds: common.slice(), notes: '' });
+          input.value = '';
+          draw();
+          input.focus();
+        };
+        $('#batchAdd', form).addEventListener('click', add);
+        $('#batchName', form).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
+        $('[name=sentDate]', form).addEventListener('change', checks);
+        form.addEventListener('input', (ev) => { if (ev.target.dataset.fee !== undefined) { drafts[Number(ev.target.dataset.fee)].feePaid = ev.target.value; checks(); } });
+        form.addEventListener('click', (ev) => {
+          const c = ev.target.closest('[data-common]'), p = ev.target.closest('[data-poem]'), x = ev.target.closest('[data-drop]');
+          const flip = (list, pid) => (list.includes(pid) ? list.filter((y) => y !== pid) : list.concat(pid));
+          if (c) {
+            const pid = c.dataset.common, on = !common.includes(pid);
+            common = flip(common, pid);
+            c.setAttribute('aria-pressed', on);
+            for (const d of drafts) d.poemIds = d.poemIds.filter((y) => y !== pid).concat(on ? pid : []);
+            draw();
+          } else if (p) {
+            const d = drafts[Number(p.dataset.row)];
+            d.poemIds = flip(d.poemIds, p.dataset.poem);
+            p.setAttribute('aria-pressed', d.poemIds.includes(p.dataset.poem));
+            checks();
+          } else if (x) { drafts.splice(Number(x.dataset.drop), 1); draw(); }
+        });
+        draw();
+        $('#batchName', form).focus();
+      }
+    );
+  }
+
+  // ----- telling the other journals: the note to send each one, and a box to tick once it is sent
+  function withdrawDialog(onlyId, congrats) {
+    const list = L.withdrawals(data, dir).filter((w) => !onlyId || w.sub.id === onlyId);
+    if (!list.length) return;
+    openDialog(
+      '<h2>' + (congrats ? 'Congratulations. Now tell the others' : list.length === 1 ? 'Withdraw from ' + esc(list[0].journal ? list[0].journal.name : 'a deleted journal') : 'Withdrawals to send') + '</h2>' +
+      (congrats ? '<p class="hint" style="margin-top:0">' + plural(list.length, 'other journal') + ' still ' + (list.length === 1 ? 'has' : 'have') + ' work that is now taken. It is good manners to tell them today. Your Desk keeps the list if you would rather do it later.</p>' : '') +
+      list.map((w, i) => '<section class="card"><div class="cardhead"><h3 style="margin:0">' + esc(w.journal ? w.journal.name : '(deleted journal)') + '</h3><span class="sub">' + esc(w.poems.map((x) => q(x.title)).join(', ')) + '</span></div>' +
+        '<p style="margin:0 0 10px;font-size:14px">' + esc(w.how) + '</p>' +
+        '<label>Subject<input data-subj="' + i + '" value="' + esc(w.note.subject) + '"></label><label>Note<textarea class="letter" data-body="' + i + '" rows="8">' + esc(w.note.body) + '</textarea></label>' +
+        '<div class="btnrow"><button type="button" class="small primary" data-copy="body" data-i="' + i + '">Copy note</button><button type="button" class="small" data-copy="subj" data-i="' + i + '">Copy subject</button>' +
+        (w.journal && safeUrl(w.journal.url) ? '<a class="btn small quiet" href="' + esc(w.journal.url) + '" target="_blank" rel="noopener noreferrer">Their page</a>' : '') + '</div>' +
+        '<label class="check" style="margin:14px 0 0"><input type="checkbox" name="told" value="' + i + '"> I sent it. Mark ' + (w.poems.length === 1 ? 'it' : 'them') + ' withdrawn</label></section>').join('') +
+      actionsHtml({ save: 'Done' }).replace('>Cancel<', '>Later<'),
+      (fd) => {
+        const told = fd.getAll('told').map((i) => list[Number(i)]);
+        if (!told.length) return true;
+        for (const w of told) L.markWithdrawn(data, w.sub.id, w.poems.map((x) => x.id), today());
+        commit('Marked ' + plural(told.length, 'withdrawal') + ' sent');
+        toast(plural(told.length, 'withdrawal') + ' marked sent');
+      },
+      (form) => form.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-copy]');
+        if (b) copyText($('[data-' + b.dataset.copy + '="' + b.dataset.i + '"]', form).value);
+      })
     );
   }
 
@@ -1408,9 +1703,7 @@
           if (alerts.length) {
             tab = 'desk';
             commit();
-            setTimeout(() => infoDialog('Congratulations. Now withdraw elsewhere',
-              '<p>' + alerts.map((a) => esc(q(a.poem.title)) + ' is still out at ' + esc(a.submissions.map((x) => x.journal ? x.journal.name : '(deleted journal)').join(', '))).join('. ') +
-              '.</p><p class="hint">Your Desk lists each one with a note ready to copy. When the acceptance email arrives, add the rights details on the poem\'s History page.</p>', 'Got it'), 0);
+            setTimeout(() => withdrawDialog('', true), 0);
           } else {
             toast('Marked accepted');
           }
@@ -1431,17 +1724,6 @@
       }
     );
   }
-
-  function withdrawText(subId, poemId) {
-    const s = data.submissions.find((x) => x.id === subId);
-    const p = L.poemById(data, poemId);
-    if (!s || !p) return '';
-    const multi = L.activePoemIds(s).length > 1;
-    return 'Subject: Withdrawal: ' + q(p.title) + '\n\nHello,\n\nI am writing to withdraw ' + q(p.title) + ' from consideration, as it has been accepted elsewhere. ' +
-      (multi ? 'The other poems in my submission remain available for your consideration. ' : '') +
-      'Thank you very much for reading my work.\n\nBest,\n[Your name]';
-  }
-
 
   // ---------------------------------------------------------------- poem history
   const OUTCOME_LABEL = { pending: 'Waiting', accepted: 'Accepted', rejected: 'Rejected', withdrawn: 'Withdrawn', 'not-taken': 'Not taken' };
@@ -1861,19 +2143,20 @@
     );
   }
 
+  const signOff = () => L.normalizeKit(data.settings.kit).name || '[Your name]';
   function queryText(subId) {
     const s = data.submissions.find((x) => x.id === subId);
     if (!s) return '';
     const titles = titlesOf(L.activePoemIds(s));
     return 'Subject: Status query: ' + titles + '\n\nHello,\n\nI sent ' + titles + (s.sentDate ? ' on ' + fmtDate(s.sentDate) : '') +
-      ' and wanted to check whether ' + (L.activePoemIds(s).length > 1 ? 'they are' : 'it is') + ' still under consideration. Thank you for your time and for reading my work.\n\nBest,\n[Your name]';
+      ' and wanted to check whether ' + (L.activePoemIds(s).length > 1 ? 'they are' : 'it is') + ' still under consideration. Thank you for your time and for reading my work.\n\nBest,\n' + signOff();
   }
   function withdrawEntryText(entryId) {
     const e = L.entryById(data, entryId);
     const m = e && L.manuscriptById(data, e.manuscriptId);
     if (!e || !m) return '';
     return 'Subject: Withdrawal: ' + q(m.title) + '\n\nHello,\n\nI am writing to withdraw my manuscript ' + q(m.title) + ' from consideration, as it has been accepted elsewhere. ' +
-      'Thank you very much for reading it.\n\nBest,\n[Your name]';
+      'Thank you very much for reading it.\n\nBest,\n' + signOff();
   }
 
   // ---------------------------------------------------------------- insights
@@ -1934,8 +2217,57 @@
     'new-sub': (d) => subDialog(null, { poemId: d.poem, journalId: d.journal }),
     'edit-sub': (d) => subDialog(d.id),
     'status-sub': (d) => statusDialog(d.id, d.status),
-    'withdraw': (d) => { L.withdrawPoem(data, d.sub, d.poem, today()); commit('Marked withdrawn'); toast('Marked withdrawn'); },
-    'copy-withdraw': (d) => copyText(withdrawText(d.sub, d.poem)),
+    'withdraw-help': (d) => withdrawDialog(d.id),
+    'withdraw-done': (d) => {
+      const w = L.withdrawals(data, dir).find((x) => x.sub.id === d.id);
+      if (!w) return;
+      L.markWithdrawn(data, d.id, w.poems.map((x) => x.id), today());
+      commit('Marked withdrawn');
+      toast('Marked withdrawn');
+    },
+    'batch': () => batchDialog(),
+    'kit-save': () => {
+      if (!ui.kitDraft) { toast('Nothing new to save.'); return; }
+      L.saveKit(data, ui.kitDraft);
+      ui.kitDraft = null;
+      commit('Changed the submission kit');
+      toast('Kit saved');
+    },
+    'kit-letter-reset': () => { if (!confirm('Replace your letter with the one Pen Pal comes with?')) return; ui.kitDraft = Object.assign({}, ui.kitDraft, { letter: '' }); render(); },
+    'kit-insert': (d) => {
+      const el = $('[data-kit=letter]');
+      el.setRangeText(d.field, el.selectionStart, el.selectionEnd, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+    },
+    'plan-focus': (d) => { const f = L.normalizePlanPrefs(data.settings.plan).focus; planPrefs({ focus: f.includes(d.key) ? f.filter((k) => k !== d.key) : f.concat(d.key) }); },
+    'plan-poem': (d) => {
+      const cur = ui.planPoems || data.poems.filter((p) => ['ready', 'out'].includes(L.poemState(data, p))).map((p) => p.id);
+      ui.planPoems = cur.includes(d.id) ? cur.filter((x) => x !== d.id) : cur.concat(d.id);
+      render();
+    },
+    'plan-skip': (d) => { ui.planSkip.push(d.key); render(); },
+    'plan-unskip': () => { ui.planSkip = []; render(); },
+    'plan-send': (d) => {
+      const x = currentPlan().picks.find((y) => y.key === d.key);
+      if (!x) return;
+      const isNew = !x.journalId;
+      const jid = planJournal(x);
+      if (isNew) commit('Added ' + x.name);
+      subDialog(null, { journalId: jid, poemIds: x.poemIds });
+    },
+    'plan-add': () => {
+      const fresh = currentPlan().picks.filter((x) => !x.journalId);
+      if (!fresh.length) { toast('They are all in your journals already.'); return; }
+      fresh.forEach(planJournal);
+      commit('Added ' + plural(fresh.length, 'journal'));
+      toast(plural(fresh.length, 'journal') + ' added. Their dates now show on your Desk and Calendar.');
+    },
+    'plan-log': () => {
+      const open = currentPlan().picks.filter((x) => !x.opens || x.opens <= today());
+      if (!open.length) { toast('None of these are open yet.'); return; }
+      batchDialog(open.map(planDraft));
+    },
     'poem-history': (d) => poemHistoryDialog(d.id),
     'go-settings': () => { tab = 'settings'; render(); $('#view').focus(); },
     'update-check': () => checkForUpdates(true, false),
@@ -2139,6 +2471,11 @@
     }
     if (e.target.id === 'findSort') { ui.find.sort = e.target.value; render(); return; }
     if (e.target.id === 'findFormat') { ui.find.format = e.target.value; render(); return; }
+    if (e.target.id === 'planMonth') { ui.planMonth = e.target.value; ui.planBudget = ''; render(); return; }
+    if (e.target.id === 'planCount') { planPrefs({ count: e.target.value }); return; }
+    if (e.target.id === 'planPacket') { planPrefs({ perPacket: e.target.value }); return; }
+    if (e.target.id === 'planFree') { planPrefs({ freeOnly: e.target.checked }); return; }
+    if (e.target.id === 'planBudget') { ui.planBudget = e.target.value; render(); return; }
     if (e.target.id === 'findPoem') { ui.findPoem = e.target.value; render(); return; }
     if (e.target.id === 'subFilter') { ui.subFilter = e.target.value; render(); }
     else if (e.target.id === 'poemFilter') { ui.poemFilter = e.target.value; render(); }
@@ -2176,8 +2513,8 @@
         if (!obj || !Array.isArray(obj.poems) || !Array.isArray(obj.journals) || !Array.isArray(obj.submissions)) { toast('That does not look like a Pen Pal or Poetry Tracker backup.'); return; }
         const d = L.normalize(obj);
         if (!confirm('Replace everything here with the backup? It has ' + d.poems.length + ' poems, ' + d.journals.length + ' journals and ' + d.submissions.length + ' submissions.')) return;
-        d.rev = data.rev;
-        data = d;
+        data = L.restoreBackup(obj, data);
+        ui.kitDraft = null;
         commit('Restored a backup');
         toast('Backup restored');
       });
@@ -2187,6 +2524,15 @@
     if (e.target.classList && e.target.classList.contains('morefilters')) ui.findMore = e.target.open;
   }, true);
   document.addEventListener('input', (e) => {
+    if (e.target.dataset && e.target.dataset.kit) {
+      const key = e.target.dataset.kit;
+      ui.kitDraft = Object.assign({}, ui.kitDraft, { [key]: e.target.value });
+      const n = $('[data-wc="' + key + '"]');
+      if (n) n.textContent = plural(L.wordCount(e.target.value), 'word');
+      $('#kitState').textContent = 'Not saved yet';
+      $('#kitPreview').textContent = kitSample(kitNow()).body;
+      return;
+    }
     if (e.target.id === 'findQuery') {
       ui.findQuery = e.target.value;
       const pos = e.target.selectionStart;
@@ -2223,6 +2569,13 @@
       setInterval(watchFile, 8000);
       window.addEventListener('focus', watchFile);
       document.addEventListener('visibilitychange', watchFile);
+      let day = today();
+      setInterval(() => { // left open past midnight: move the dates on
+        if (today() === day || editing()) return;
+        day = today();
+        render();
+        checkReminders();
+      }, 60000);
       if (data.settings.checkUpdates) checkForUpdates(false, true);
       setTimeout(() => checkDir(false), 4000); // at most once a day; the server keeps track
     } catch (e) {

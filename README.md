@@ -8,6 +8,9 @@ A private poetry submission tracker that runs on your own Windows PC, in its own
 - **Manuscripts:** a chapbook or book, the poems in it, and every press or contest you enter it in.
 - **Rights:** what a journal took, when the poem is free to go out again, and the credit line to use.
 - **Reminders:** ring the bell on a journal for a Windows notification a few days before its reading period opens and before it closes, even when Pen Pal is closed.
+- **Submission kit:** your bios, handles and cover letter, filled in for each journal and ready to copy.
+- **Format rules:** how each journal wants a submission laid out and sent, as a checklist when you send.
+- **A monthly plan:** a suggested send list for your poems and budget.
 - **Fees:** a monthly budget, with a warning before a fee goes over it. Change the amount any time; earlier months keep what they had.
 
 The **Desk** shows what needs you: poems to withdraw because they were taken elsewhere, journals to follow up with, poems coming out of their exclusive period, deadlines in the next 60 days, and a backup reminder.
@@ -18,7 +21,7 @@ The **Desk** shows what needs you: poems to withdraw because they were taken els
 2. Right-click it, choose **Extract All**, and put the **Pen Pal** folder anywhere you can write to (your Desktop, or Documents). Keep `PenPal.exe` and the `_internal` folder next to it together.
 3. Double-click `PenPal.exe`. Windows may show a blue SmartScreen box the first time, because the app isn't signed. Click **More info**, then **Run anyway**.
 
-Since 2.6 Pen Pal comes as a folder instead of a single `PenPal.exe`. A single-file program has to unpack itself every time it starts, and Windows Defender sometimes mistook that for a Trojan and removed it. The folder build doesn't do that. If Defender ever does remove it, Windows Security, Virus & threat protection, Protection history has a Restore button, and your data is kept separately either way.
+Since 2.6 Pen Pal comes as a folder instead of a single `PenPal.exe`. A single-file program has to unpack itself every time it starts, and Windows Defender sometimes mistook that for a Trojan and removed it. The folder build doesn't do that, and since 2.7 it carries its own name, version and starter program. If Defender ever does remove it, Windows Security, Virus & threat protection, Protection history has a Restore button, and your data is kept separately either way.
 
 It needs Windows 10 or 11 (they include the Edge WebView2 engine the window uses). Nothing is sent anywhere: Pen Pal only answers to your own computer.
 
@@ -37,7 +40,7 @@ Or put `PenPal.exe` and its `_internal` folder inside the old folder, next to it
 
 ## Finding journals
 
-**Find journals** has a directory of 231 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
+**Find journals** has a directory of 236 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
 
 The directory updates itself: Pen Pal checks GitHub for a newer list once a day, or when you press **Check for new journals**. Your own journals are never changed without asking; when the directory has newer details for one, Find journals shows yours and theirs side by side.
 
@@ -48,7 +51,18 @@ For anything not in the directory, **Add from a link** reads a journal's guideli
 1. **Poems, "Add several":** paste your titles, one per line.
 2. **Find journals** or **My journals:** add places you plan to send to.
 3. **Log a submission:** pick the journal and the poems. The form warns you about a closed reading period, too many poems, a journal that bans simultaneous submissions, or a fee that would go over your budget. Warnings never block you.
-4. When you hear back, click **Accepted** or **Rejected**. If a poem is accepted, the Desk lists every other journal still holding it, with a note to copy and a "Mark withdrawn" button. Then open the poem's **History** and add the rights from the acceptance email.
+   The right side of the form is the journal's checklist and your cover letter, ready to copy. Sent to a few places in one night? Use **Log several**.
+4. When you hear back, click **Accepted** or **Rejected**. If a poem is accepted, Pen Pal opens a note for every other journal still holding it, with a box to tick once you've sent it. The Desk keeps the list until you do. Then open the poem's **History** and add the rights from the acceptance email.
+
+## Submission kit
+
+Fill in **Submission kit** once: the name you publish under, email, handles, a short, standard and long bio, and a cover letter. Words in braces, like `{titles}` or `{journal}`, are filled in for each submission. The standard bio is used unless a journal sets a word limit; then Pen Pal picks the longest one that fits. The kit is saved in your own data file and syncs with it. Poems are never stored.
+
+## Plan the month
+
+Choose the month, how many submissions you want to make, how many poems go in each, and a budget (your monthly fee budget is used if you leave it blank). Pen Pal suggests journals that are open that month, haven't seen those poems and fit the money you have left. About a quarter are long shots and a quarter answer quickly, when there are enough of each. Submissions you've already sent that month count toward the number. **Not this one** swaps a journal out, **Send** opens the send form, and **Log these as sent** fills in Log several. Journals with unconfirmed reading dates are left out, and the page says how many.
+
+Journals that only take work from certain writers are suggested only if you pick that group under "Favor journals looking for".
 
 ## Follow-ups
 
@@ -86,14 +100,14 @@ The iPhone app uses the same file as your PCs, through iCloud Drive. Set up the 
 3. In LiveContainer, long-press Pen Pal, open Settings, and turn on **Fix File Picker & Local Notification**. Leave the legacy file picker fix off: it copies files instead of opening them.
 4. Open Pen Pal, choose the Pen Pal folder in iCloud Drive, and allow notifications.
 
-It has the Desk, your journals with their reminder bells, the journal directory, poems, and what you've sent, with the same rules as the Windows app (it runs the same `logic.js`). Manuscripts, import and export, insights and the fee budget settings are on the Windows app only, for now. Widgets would need a paid Apple developer account.
+It has the Desk, your journals with their reminder bells, the journal directory, poems, and what you've sent, with the same rules as the Windows app (it runs the same `logic.js`). It also has the submission kit, the monthly plan, logging several at once, the fee budget and insights. Manuscripts, import and export are on the Windows app only. Widgets would need a paid Apple developer account.
 
 ## Settings
 
 The last item in the sidebar. It has:
 
 - **Theme:** match Windows, light, or dark.
-- **Title bar:** Pen Pal's own bar (the default), or the standard Windows one. The standard one keeps Windows' Snap layouts (hover the maximize button) and Win+arrow snapping; a custom bar can't offer those. The change applies the next time you open Pen Pal. With Pen Pal's bar, drag the name area to move the window, double-click it to maximize, and drag any edge to resize.
+- **Title bar:** Pen Pal's own bar (the default), or the standard Windows one. Both work with Snap layouts and Win+arrow keys. The change applies the next time you open Pen Pal. With Pen Pal's bar, drag the name area to move the window, double-click it to maximize, and drag any edge to resize.
 - **Reminders:** how many days to wait before suggesting a follow-up (when Pen Pal doesn't know a journal's usual reply time), and how far ahead the Desk lists deadlines.
 - **Updates:** see below.
 - **Your data:** where it's saved, with a button to open the folder.

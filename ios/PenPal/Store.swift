@@ -281,6 +281,8 @@ final class Store {
         "addFromDirectory": "Added a journal", "savePoem": "Saved a poem", "addTitles": "Added poems", "removePoem": "Removed a poem",
         "removeSub": "Removed a submission", "setSetting": "Changed a setting", "saveBudget": "Changed the fee budget",
         "saveFind": "Saved a search", "removeFind": "Removed a saved search", "takeDirChanges": "Took the directory's details", "keepDirChanges": "Kept your details",
+        "saveKit": "Changed the submission kit", "markWithdrawn": "Marked work withdrawn", "acceptPoems": "Recorded an answer",
+        "logBatch": "Logged several submissions", "savePlan": "Changed the plan", "addPlanned": "Added journals",
     ]
 
     /// Change the document: catch up with the file first, apply the change in logic.js, then save.
@@ -449,6 +451,21 @@ final class Store {
     func subForm(_ id: String) -> SubForm? { bridge.json(SubForm.self, "subForm", id) }
     func budget(_ ym: String) -> BudgetModel? { _ = version; return bridge.json(BudgetModel.self, "budget", ym, today) }
     var insights: Insights? { _ = version; return bridge.json(Insights.self, "insights") }
+    func sendHelp(journalId: String, poemIds: [String], simultaneous: Bool?) -> SendHelp? {
+        _ = version
+        struct Ask: Encodable { let journalId: String; let poemIds: [String]; let simultaneous: Bool? }
+        return bridge.json(SendHelp.self, "sendHelp", jsonText(Ask(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous)))
+    }
+    var kit: KitModel? { _ = version; return bridge.json(KitModel.self, "kit") }
+    func kitPreview(_ k: Kit) -> String { _ = version; return bridge.raw("kitPreview", jsonText(k)) ?? "" }
+    func withdrawals(_ key: String = "") -> [Withdrawal] { _ = version; return bridge.json([Withdrawal].self, "withdrawals", key) ?? [] }
+    var batchForm: BatchForm? { _ = version; return bridge.json(BatchForm.self, "batchForm") }
+    func batchCheck(rows: [BatchRow], sentDate: String) -> BatchCheck? {
+        _ = version
+        return bridge.json(BatchCheck.self, "batchCheck", jsonText(BatchDraft(sentDate: sentDate, rows: rows)), today)
+    }
+    func planModel(_ ask: PlanAsk) -> PlanModel? { _ = version; return bridge.json(PlanModel.self, "planModel", jsonText(ask), today) }
+    var ruleChoices: RuleChoices? { bridge.json(RuleChoices.self, "ruleChoices") }
     var blankJournal: JForm? { bridge.json(JForm.self, "blankJournal") }
     var plan: [PlanItem] { _ = version; return bridge.json([PlanItem].self, "reminderPlan", today, 60, "[]") ?? [] }
 

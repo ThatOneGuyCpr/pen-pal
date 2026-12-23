@@ -424,3 +424,25 @@ body.nativeframe .tb-btn { app-region: no-drag; -webkit-app-region: no-drag; }
 /* The top edge is part of the caption strip; WebView2 resizes from it like a real title bar's top edge. */
 body.nativeframe #resizers > div:not([data-edge="n"]) { display: none; }
 body.nativeframe #resizers [data-edge="n"] { left: 0; right: 0; height: 6px; cursor: default; app-region: drag; -webkit-app-region: drag; }
+
+/* ---------- sending: checklist, letter, batch, plan, kit (2.7) ---------- */
+.sendgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 22px; align-items: start; }
+.sendgrid fieldset { max-height: 250px; overflow-y: auto; }
+.sendgrid .card { background: var(--bg); padding: 14px 16px; margin: 0 0 14px; }
+textarea.letter { font: 400 14px/1.55 var(--sans); margin-bottom: 10px; }
+.todo { align-items: flex-start !important; font-size: 14px; line-height: 1.45; }
+.todo input { margin-top: 2px !important; }
+.todo.fix span { color: var(--red); font-weight: 600; }
+.todo.usual span { color: var(--ink2); }
+.todo:has(input:checked) span { color: var(--muted); text-decoration: line-through; }
+.batchrow { background: var(--bg); padding: 12px 14px; margin: 0 0 10px; }
+.pick { font-size: 12.5px; height: 28px; padding: 0 11px; }
+.plan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 18px; align-items: start; }
+.planform { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.planlist { list-style: none; margin: 0; padding: 0; }
+.planlist li { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); }
+.planlist .d { font: 500 13px var(--mono); }
+.planlist .d span { display: block; font-size: 11px; color: var(--muted); }
+.planlist .t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
+.letterview { white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
+@media (max-width: 900px) { .plan, .sendgrid { grid-template-columns: 1fr; } }

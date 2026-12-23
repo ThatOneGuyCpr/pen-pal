@@ -4,6 +4,8 @@ struct SentView: View {
     @Environment(Store.self) private var store
     @State private var open: SubRow?
     @State private var send: SendTarget?
+    @State private var batch: BatchTarget?
+    @State private var withdraw: WithdrawTarget?
     @State private var editing: SubForm?
 
     var body: some View {
@@ -29,12 +31,17 @@ struct SentView: View {
                 NavigationLink(value: InsightsRoute()) { Image(systemName: "chart.bar") }.accessibilityLabel("Insights")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { send = SendTarget(id: "") } label: { Image(systemName: "plus") }.accessibilityLabel("Log a submission")
+                Menu {
+                    Button { send = SendTarget(id: "") } label: { Label("Send poems", systemImage: "paperplane") }
+                    Button { batch = BatchTarget(rows: []) } label: { Label("Log several at once", systemImage: "square.stack") }
+                } label: { Image(systemName: "plus") }.accessibilityLabel("Log a submission")
             }
         }
         .navigationDestination(for: InsightsRoute.self) { _ in InsightsView() }
-        .sheet(item: $open) { s in SubSheet(sub: s) { form in editing = form } }
+        .sheet(item: $open) { s in SubSheet(sub: s, onEdit: { form in editing = form }, onAccepted: { withdraw = WithdrawTarget(key: "", congrats: true) }) }
         .sheet(item: $send) { t in SendSheet(journalId: t.id) }
+        .sheet(item: $batch) { b in BatchSheet(rows: b.rows) }
+        .sheet(item: $withdraw) { t in WithdrawSheet(target: t) }
         .sheet(item: $editing) { f in SendSheet(journalId: f.journalId, editing: f) }
         .onAppear {
             if store.demoScreen.hasPrefix("editsub:") { editing = store.subForm(String(store.demoScreen.dropFirst(8))); store.demoScreen = "" }
@@ -63,7 +70,10 @@ struct SubSheet: View {
     @Environment(\.dismiss) private var dismiss
     let sub: SubRow
     var onEdit: (SubForm) -> Void = { _ in }
-    @State private var alerts: [String] = []
+    /// Something in it was taken and other journals still have it.
+    var onAccepted: () -> Void = {}
+    @State private var choosing = false
+    @State private var taken: [String] = []
     @State private var confirmDelete = false
 
     var body: some View {
@@ -78,6 +88,12 @@ struct SubSheet: View {
                     answer("Declined", "rejected")
                     answer("I withdrew it", "withdrawn")
                     answer("Still waiting", "pending")
+                }
+                if choosing {
+                    Section(header: ListHeader("Which ones did they take?")) {
+                        PoemToggles(poems: active.map { PoemChoice(id: $0.id, title: $0.title) }, picked: $taken)
+                        Button("Save the acceptance") { accept(taken) }.buttonStyle(PrimaryButtonStyle(wide: true)).disabled(taken.isEmpty)
+                    }
                 }
                 if sub.status == "pending" && sub.poems.filter({ !$0.withdrawn }).count > 1 {
                     Section {
@@ -106,21 +122,28 @@ struct SubSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .alert("Withdraw it elsewhere", isPresented: Binding(get: { !alerts.isEmpty }, set: { if !$0 { alerts = []; dismiss() } })) {
-                Button("OK") {}
-            } message: {
-                Text(alerts.joined(separator: "\n"))
-            }
             .confirmationDialog("Remove this submission?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { store.change("removeSub", sub.id); dismiss() }
             }
         }
     }
 
+    private var active: [SubPoem] { sub.poems.filter { !$0.withdrawn } }
+
+    private func accept(_ ids: [String]) {
+        let n = Int(store.change("acceptPoems", sub.id, jsonText(ids), store.today) ?? "") ?? 0
+        dismiss()
+        if n > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { onAccepted() } }
+    }
+
     private func answer(_ label: String, _ status: String) -> some View {
         Button {
-            let lines = store.decode([String].self, store.change("setSubStatus", sub.id, status, store.today)) ?? []
-            if lines.isEmpty { dismiss() } else { alerts = lines }
+            if status == "accepted" {
+                if active.count > 1 { taken = active.map(\.id); choosing = true } else { accept(active.map(\.id)) }
+                return
+            }
+            store.change("setSubStatus", sub.id, status, store.today)
+            dismiss()
         } label: {
             HStack {
                 Text(label).foregroundStyle(P.ink)

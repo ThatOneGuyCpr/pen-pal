@@ -78,6 +78,9 @@ struct FindView: View {
                 if let dir { ListHeader("\(dir.items.count) of \(dir.total) journals") }
             } footer: {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let n = dir?.undated, n > 0 {
+                        Button("Show \(n) more whose reading dates are not confirmed") { update { $0.when = "any" } }.font(F.sans(13.5))
+                    }
                     if let dir { ListFooter("Checked by hand against each journal's own guidelines; this list was last updated \(dir.checked). Always confirm dates and fees on their site before you send.") }
                     if !store.directoryMessage.isEmpty { ListFooter(store.directoryMessage) }
                     ListFooter("Found one elsewhere, like Chill Subs? Copy its guidelines link and use Add from a link.")
@@ -298,6 +301,7 @@ struct DirDetailView: View {
                             Text(e.line).font(F.sans(14)).foregroundStyle(P.muted)
                             if !e.chip.isEmpty { Chip(text: e.chip, tone: e.tone) }
                         }
+                        ForEach(e.limits, id: \.self) { Chip(text: $0, tone: "blue") }
                         Text(e.note).font(F.sans(15)).foregroundStyle(P.ink2)
                     }
                     .padding(.vertical, 6)
@@ -332,6 +336,9 @@ struct DirDetailView: View {
                     ListFooter("Checked \(e.checked) against the journal's own guidelines. Details change; read them before you send.")
                 }
                 .listRowBackground(P.panel)
+                if !e.rules.isEmpty {
+                    Section(header: ListHeader("How they want it sent")) { RuleRows(rows: e.rules) }.listRowBackground(P.panel)
+                }
                 Section {
                     if e.mineId.isEmpty {
                         Button("Add to my journals") { store.change("addFromDirectory", dirId, store.today) }

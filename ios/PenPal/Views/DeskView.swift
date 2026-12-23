@@ -4,6 +4,8 @@ struct DeskView: View {
     @Environment(Store.self) private var store
     @Binding var tab: Int
     @State private var send: SendTarget?
+    @State private var batch: BatchTarget?
+    @State private var withdraw: WithdrawTarget?
 
     var body: some View {
         ScrollView {
@@ -36,7 +38,7 @@ struct DeskView: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(d.needs.enumerated()), id: \.element.id) { i, n in
                                     if i > 0 { Divider().overlay(P.line) }
-                                    NeedRow(need: n)
+                                    NeedRow(need: n) { withdraw = WithdrawTarget(key: $0) }
                                 }
                             }
                             .card(padding: 0)
@@ -113,15 +115,24 @@ struct DeskView: View {
         .navigationTitle("Desk")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { send = SendTarget(id: "") } label: { Image(systemName: "plus") }
+                Menu {
+                    Button { send = SendTarget(id: "") } label: { Label("Send poems", systemImage: "paperplane") }
+                    Button { batch = BatchTarget(rows: []) } label: { Label("Log several at once", systemImage: "square.stack") }
+                } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Log a submission")
             }
         }
         .navigationDestination(for: JournalRoute.self) { r in JournalDetailView(id: r.id) }
         .navigationDestination(for: BudgetRoute.self) { _ in BudgetView() }
         .sheet(item: $send) { t in SendSheet(journalId: t.id) }
+        .sheet(item: $batch) { b in BatchSheet(rows: b.rows) }
+        .sheet(item: $withdraw) { t in WithdrawSheet(target: t) }
         .onAppear {
             if store.demoScreen.hasPrefix("send:") { send = SendTarget(id: String(store.demoScreen.dropFirst(5))); store.demoScreen = "" }
+            if store.demoScreen == "batch", let f = store.batchForm {
+                batch = BatchTarget(rows: f.journals.prefix(2).map { BatchRow(key: $0.key, name: $0.name, fee: $0.fee, poemIds: f.poems.prefix(1).map(\.id)) })
+            }
+            if store.demoScreen == "withdraw", let w = store.withdrawals().first { withdraw = WithdrawTarget(key: w.key) }
         }
     }
 
@@ -161,6 +172,7 @@ struct DeskView: View {
 struct NeedRow: View {
     @Environment(Store.self) private var store
     let need: Need
+    var onWithdraw: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -169,7 +181,8 @@ struct NeedRow: View {
             HStack(spacing: 8) {
                 switch need.kind {
                 case "withdraw":
-                    Button("Mark withdrawn") { store.change("withdraw", need.subId, need.poemId, store.today) }.buttonStyle(PrimaryButtonStyle())
+                    Button("Get the note") { onWithdraw(need.subId) }.buttonStyle(PrimaryButtonStyle())
+                    Button("Already told them") { store.change("markWithdrawn", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle(quiet: true))
                 case "followup":
                     Button("I followed up") { store.change("markQueried", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle())
                     Button("Snooze a month") { store.change("snooze", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle(quiet: true))

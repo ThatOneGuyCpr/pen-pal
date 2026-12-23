@@ -7,6 +7,8 @@ struct JournalEditView: View {
     @State var form: JForm
     /// Shown above the form, e.g. what quick add found on a guidelines page.
     var note = ""
+    /// The directory's format rules for this journal, used where yours are blank.
+    var directorySays = ""
     @State private var error = ""
     @State private var confirmDelete = false
 
@@ -54,6 +56,7 @@ struct JournalEditView: View {
                     yesNo("Pays", $form.pays)
                     yesNo("Takes reprints", $form.reprints)
                 }
+                RulesSection(rules: $form.rules, directorySays: directorySays)
                 Section(header: ListHeader("Notes")) {
                     TextField("Anything worth remembering", text: $form.notes, axis: .vertical).lineLimit(3...8)
                 }

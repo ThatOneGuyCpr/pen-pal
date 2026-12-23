@@ -97,6 +97,8 @@ struct JDetail: Decodable {
     var periodsTitle: String
     var periodsText: String
     var facts: [Fact]
+    var rules: [DirFact]
+    var dirRules: String
     var remindText: String
     var subs: [JSub]
     var form: JForm
@@ -136,6 +138,7 @@ struct JForm: Codable, Equatable {
     var simSubs: String
     var notes: String
     var extra: String
+    var rules: JRules
 }
 
 struct SaveResult: Decodable {
@@ -147,6 +150,7 @@ struct DirList: Decodable {
     var checked: String
     var total: Int
     var filters: Int
+    var undated: Int
     var items: [DirRow]
 }
 
@@ -192,6 +196,8 @@ struct DirEntry: Decodable {
     var mineId: String
     var checked: String
     var history: String
+    var limits: [String]
+    var rules: [DirFact]
     var changes: [DirChange]
 }
 
@@ -461,4 +467,159 @@ struct UndoBar: Equatable {
     var text: String
     var redo: Bool
     var id = UUID()
+}
+
+// MARK: - 1.3: format rules, submission kit, withdrawals, several at once, the month's plan
+
+struct JRules: Codable, Equatable {
+    var types: [String] = []
+    var via = ""
+    var sendTo = ""
+    var subject = ""
+    var font = ""
+    var size = ""
+    var spacing = ""
+    var files = ""
+    var blind = "unknown"
+    var nameOnPages = "unknown"
+    var letterIn = ""
+    var bioWords = ""
+    var maxPages = ""
+    var pagesPerPoem = ""
+    var maxLines = ""
+    var withdraw = ""
+    var other = ""
+}
+
+struct RuleChoices: Decodable {
+    var via: [KeyLabel]
+    var spacing: [KeyLabel]
+    var files: [KeyLabel]
+    var letterIn: [KeyLabel]
+    var types: [String]
+}
+
+struct CheckItem: Decodable, Identifiable {
+    var id: String
+    var level: String
+    var text: String
+}
+
+struct SendHelp: Decodable {
+    var asked: [CheckItem]
+    var usual: [CheckItem]
+    var usualLine: String
+    var letter: String
+    var bio: String
+    var subject: String
+    var titles: String
+    var simultaneous: Bool
+    var noSim: Bool
+    var missing: String
+}
+
+struct Kit: Codable, Equatable {
+    var name = ""
+    var email = ""
+    var handles = ""
+    var bioShort = ""
+    var bio = ""
+    var bioLong = ""
+    var letter = ""
+}
+
+struct KitModel: Decodable {
+    var kit: Kit
+    var stock: String
+    var ready: Bool
+    var fields: [KeyLabel]
+}
+
+struct Withdrawal: Decodable, Identifiable {
+    var key: String
+    var name: String
+    var titles: String
+    var how: String
+    var email: String
+    var url: String
+    var subject: String
+    var body: String
+    var id: String { key }
+}
+
+struct BatchChoice: Decodable, Identifiable {
+    var key: String
+    var name: String
+    var fee: String
+    var mine: Bool
+    var id: String { key }
+}
+
+struct BatchForm: Decodable {
+    var journals: [BatchChoice]
+    var poems: [PoemChoice]
+}
+
+struct BatchRow: Encodable, Identifiable {
+    var key: String
+    var name: String
+    var fee: String
+    var poemIds: [String]
+    var id: String { key }
+}
+
+struct BatchDraft: Encodable {
+    var sentDate: String
+    var rows: [BatchRow]
+}
+
+struct BatchCheck: Decodable {
+    var warnings: [[String]]
+    var ready: Bool
+    var total: String
+}
+
+struct PlanAsk: Encodable {
+    var month = ""
+    var budget = ""
+    var poemIds: [String]?
+    var skip: [String] = []
+}
+
+struct PlanModel: Decodable {
+    var month: String
+    var monthName: String
+    var months: [KeyLabel]
+    var count: Int
+    var perPacket: Int
+    var freeOnly: Bool
+    var focus: [String]
+    var allFocus: [KeyLabel]
+    var budgetHint: String
+    var poems: [PoemChoice]
+    var using: [String]
+    var summary: String
+    var sentLine: String
+    var emptyLine: String
+    var footer: String
+    var picks: [PlanPick]
+}
+
+struct PlanPick: Decodable, Identifiable {
+    var key: String
+    var name: String
+    var journalId: String
+    var dirId: String
+    var fee: String
+    var feeLine: String
+    var kind: String
+    var quick: Bool
+    var sendBy: String
+    var reasons: String
+    var titles: String
+    var notes: String
+    var url: String
+    var poemIds: [String]
+    var openNow: Bool
+    var id: String { key }
 }

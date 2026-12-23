@@ -15,10 +15,10 @@ struct SendSheet: View {
     @State private var error = ""
     @State private var feeLoaded: Bool
 
-    init(journalId: String, editing: SubForm? = nil, poemId: String? = nil) {
+    init(journalId: String, editing: SubForm? = nil, poemId: String? = nil, poemIds: [String] = []) {
         self.editing = editing
         _journalId = State(initialValue: editing?.journalId ?? journalId)
-        _picked = State(initialValue: editing?.poemIds ?? (poemId.map { [$0] } ?? []))
+        _picked = State(initialValue: editing?.poemIds ?? (poemId.map { [$0] } ?? poemIds))
         _sent = State(initialValue: editing.flatMap { Store.date($0.sentDate) } ?? Date())
         _fee = State(initialValue: editing?.feePaid ?? "")
         _notes = State(initialValue: editing?.notes ?? "")
@@ -103,7 +103,7 @@ struct SendSheet: View {
                     TextField("Notes (optional)", text: $notes, axis: .vertical).lineLimit(1...5)
                 }
                 if let check, !(check.ok.isEmpty && check.warn.isEmpty) {
-                    Section(header: ListHeader("Before you send")) {
+                    Section(header: ListHeader("Worth knowing")) {
                         ForEach(check.ok, id: \.self) { line in
                             Label { Text(line).font(F.sans(14)) } icon: { Image(systemName: "checkmark").foregroundStyle(P.blue) }
                         }
@@ -113,6 +113,7 @@ struct SendSheet: View {
                     }
                 }
                 if !error.isEmpty { Section { Text(error).foregroundStyle(P.red) } }
+                if editing == nil { SendHelpSections(journalId: journalId, poemIds: picked).id(journalId) }
             }
         }
         .onAppear {

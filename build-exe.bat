@@ -16,7 +16,9 @@ if "%PY%"=="" goto :nopython
 
 %PY% -m pip install --user --upgrade pywebview pyinstaller
 if errorlevel 1 goto :fail
-%PY% -m PyInstaller --noconfirm --onedir --windowed --name PenPal --icon "%CD%\assets\penpal.ico" --add-data "%CD%\public;public" --distpath build\dist --workpath build --specpath build penpal.py
+if not exist build mkdir build
+%PY% assets\version_info.py build\version_info.txt
+%PY% -m PyInstaller --noconfirm --onedir --windowed --noupx --name PenPal --icon "%CD%\assets\penpal.ico" --version-file "%CD%\build\version_info.txt" --add-data "%CD%\public;public" --distpath build\dist --workpath build --specpath build penpal.py
 if errorlevel 1 goto :fail
 if exist _internal rmdir /s /q _internal
 xcopy /e /i /y /q "build\dist\PenPal" "." >nul

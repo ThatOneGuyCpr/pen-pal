@@ -1,3 +1,23 @@
+Pen Pal 2.7.0
+
+New:
+- Submission kit: keep your name, handles, a short, standard and long bio, and a cover letter in one place. When you send poems, Pen Pal writes the letter with the journal's name and your titles, picks the bio that fits their limit, and gives you copy buttons.
+- A checklist for each journal: font, spacing, files, blind reading, bio limit, how to send. It comes from the directory where the journal's guidelines were read, or from what you type under "How they want it sent" on a journal. Anything they don't mention is marked as usual practice.
+- Withdrawals: when a poem is accepted, Pen Pal opens a ready note for every other journal that has it, says how to send it, and gives you a box to tick once you have.
+- Log several: log a whole night of submissions on one screen, with fees and warnings added up as you go.
+- Plan the month: pick a number of submissions, a budget and your poems, and Pen Pal suggests a send list with deadlines, mixing long shots with places that answer fast.
+- The directory has 236 journals. More fees, reply times and reading dates are filled in, one-year dates no longer pretend to repeat, and Find journals says how many matches are hidden because their dates aren't confirmed.
+
+Fixed:
+- Restoring a backup file could be refused as a conflict and not save.
+- A save from your other device could throw away what you were typing in an open form.
+- Fields added by a newer version are kept when an older version saves.
+- A title with < or & in it could break the Submissions page.
+- The Desk now moves on at midnight if Pen Pal is left open.
+- The program carries its own name and version details and its own starter program, which should give Windows Defender less to be suspicious of. It is still unsigned, so a warning is possible.
+
+Update your iPhone too (Pen Pal for iPhone 1.3.0), so both know about the new parts.
+
 Pen Pal 2.6.0
 
 - Pen Pal now comes as a folder (PenPal-windows.zip) instead of a single PenPal.exe. The single-file version unpacked itself every time it started, and Windows Defender sometimes mistook that for a Trojan and removed it. Extract the zip, keep PenPal.exe and its _internal folder together, and run PenPal.exe.

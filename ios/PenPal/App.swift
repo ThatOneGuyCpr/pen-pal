@@ -55,6 +55,7 @@ struct MainTabs: View {
     @State private var journalsPath = NavigationPath()
     @State private var sentPath = NavigationPath()
     @State private var poemsPath = NavigationPath()
+    @State private var settingsPath = NavigationPath()
     @State private var askUndo = false
 
     var body: some View {
@@ -67,7 +68,7 @@ struct MainTabs: View {
                 .tabItem { Label("Poems", systemImage: "pencil.line") }.tag(2)
             NavigationStack(path: $sentPath) { SentView() }
                 .tabItem { Label("Sent", systemImage: "envelope") }.tag(3)
-            NavigationStack { SettingsView() }
+            NavigationStack(path: $settingsPath) { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
         }
         .tint(P.blue)
@@ -102,7 +103,9 @@ struct MainTabs: View {
         if s == "sent" || s == "insights" || s.hasPrefix("editsub:") { tab = 3 }
         if s == "insights" { sentPath.append(InsightsRoute()) }
         if s == "budget" { deskPath.append(BudgetRoute()) }
-        if s == "settings" { tab = 4 }
+        if s == "settings" || s == "kit" { tab = 4 }
+        if s == "kit" { settingsPath.append(KitRoute()) }
+        if s == "plan" { tab = 1; journalsPath.append(PlanRoute()) }
     }
 }
 

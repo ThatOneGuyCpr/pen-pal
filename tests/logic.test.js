@@ -22,6 +22,9 @@ function fixture() {
   return d;
 }
 
+const NO_KIT = { name: '', email: '', handles: '', bioShort: '', bio: '', bioLong: '', letter: '' };
+const NO_PLAN = { count: 8, perPacket: 3, focus: [], freeOnly: false };
+
 test('poem state follows submissions', () => {
   const d = fixture();
   assert.equal(L.poemState(d, d.poems[0]), 'out');
@@ -250,7 +253,7 @@ test('old data files load unchanged and gain the new empty parts', () => {
   assert.equal(d.journals[0].repeat, 'none');
   assert.deepEqual(d.manuscripts, []);
   assert.deepEqual(d.entries, []);
-  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [] });
+  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN });
   assert.deepEqual(d.poems[0].rights, { bought: '', issue: '', pubDate: '', exclusiveUntil: '', reprints: 'unknown', revert: '', credit: '' });
   assert.equal(d.journals[0].alwaysOpen, false);
   // normalizing twice changes nothing
@@ -780,7 +783,7 @@ test('a monthly budget applies from its month on, and later changes keep history
   L.setBudget(d, '2026-12', 40);
   assert.equal(L.budgetSummary(d, '2026-12').left, 40); // the planned $25 entry not counted
   assert.deepEqual(L.normalizeSettings({ monthlyBudget: { '2026-13': 5, abc: 3, '2027-02': '40', '2027-01': -5 }, budgetWarnPct: 500 }),
-    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [] });
+    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN });
 });
 
 test('a yearly budget from Pen Pal 2.1 becomes a monthly one', () => {
@@ -1277,7 +1280,11 @@ test('quick add reads a guidelines page', () => {
   assert.equal(g.paysNote, '$40 per poem');
   assert.equal(g.reprints, 'no');
   assert.equal(g.replyDays, 90);
-  assert.deepEqual(g.found, ['reading period', 'fee', 'poems per submission', 'simultaneous submissions', 'payment', 'reprints', 'reply time']);
+  assert.deepEqual(g.found, ['reading period', 'fee', 'poems per submission', 'simultaneous submissions', 'payment', 'reprints', 'reply time', 'format rules']);
+  assert.deepEqual([g.rules.via, g.rules.files, g.rules.font], ['submittable', 'one', '']);
+  const f = L.parseGuidelines('Send poetry in 12 pt Garamond, single spaced. Prose should be double spaced. We read blind. Include a bio of 50 words or fewer. Email poems@tide.example with up to ten pages of poems.', '').rules;
+  assert.deepEqual([f.font, f.size, f.spacing, f.blind, f.bioWords, f.via, f.sendTo, f.maxPages], ['Garamond', '12', 'single', 'yes', 50, 'email', 'poems@tide.example', 10]);
+  assert.equal(L.parseGuidelines('No Courier font, please.', '').rules.font, '');
   const j = L.journalFromGuidelines(g, 'https://gulf.example/submit', '2026-11-26');
   assert.equal(j.name, 'The Gulf Review');
   assert.equal(j.repeat, 'yearly');
@@ -1330,4 +1337,232 @@ test('a guidelines page as plain text (for the iPhone)', () => {
   assert.ok(!r.text.includes('$99') && !r.text.includes('$5'));
   assert.equal(L.parseGuidelines(r.text, r.title).fee, 0);
   assert.deepEqual(L.htmlToText(''), { title: '', text: '' });
+});
+
+// ---------------------------------------------------------------- 2.7: kit, format rules, withdrawals, batch, plan
+const T27 = '2026-12-22';
+function doc27() {
+  const d = L.normalize({
+    poems: [{ id: 'p1', title: 'Hymn', status: 'ready' }, { id: 'p2', title: 'Who Prays?', status: 'ready' }, { id: 'p3', title: 'Kin', status: 'ready' }, { id: 'p4', title: 'Draft One', status: 'draft' }],
+    journals: [
+      { id: 'j1', name: 'Alpha', opens: '2026-12-01', closes: '2027-01-15', fee: 0, maxPoems: 3, simSubs: 'yes' },
+      { id: 'j2', name: 'Beta', alwaysOpen: true, fee: 3, maxPoems: 5, simSubs: 'yes', rules: { via: 'email', sendTo: 'ed@beta.org', withdraw: 'Email with WITHDRAW as the subject line.' } },
+      { id: 'j3', name: 'Gamma', alwaysOpen: true, fee: 0, simSubs: 'no' },
+    ],
+    submissions: [],
+  });
+  L.saveKit(d, { name: 'Sam Rivera', email: 'sam@example.org', handles: '@sam', bioShort: 'Sam Rivera writes poems.', bio: 'Sam Rivera is a poet in Tampa who writes about home and work.', bioLong: 'Sam Rivera ' + 'word '.repeat(98) });
+  return d;
+}
+
+test('restoring a backup keeps the current save number and id, so the server accepts it', () => {
+  const current = L.normalize({ rev: 9, saveId: 'now', savedOn: 'PC', lineage: ['a', 'b'], poems: [] });
+  const d = L.restoreBackup({ rev: 2, saveId: 'old', savedOn: 'Laptop', lineage: ['z'], poems: [{ id: 'p', title: 'P' }], journals: [], submissions: [] }, current);
+  assert.deepEqual([d.rev, d.saveId, d.savedOn, d.lineage], [9, 'now', 'PC', ['a', 'b']]);
+  assert.equal(d.poems.length, 1);
+});
+
+test('fields from a newer Pen Pal survive a save from this one; converted old names do not', () => {
+  const d = L.normalize({ future: { a: 1 }, poems: [{ title: 'P', mood: 'blue' }], journals: [{ name: 'J', x: [1] }], submissions: [{ journalId: 'j', poemIds: ['p'], y: 2 }], settings: { newThing: true, budgets: { 2026: 120 } } });
+  assert.deepEqual(d.future, { a: 1 });
+  assert.equal(d.poems[0].mood, 'blue');
+  assert.deepEqual(d.journals[0].x, [1]);
+  assert.equal(d.submissions[0].y, 2);
+  assert.equal(d.settings.newThing, true);
+  assert.equal('budgets' in d.settings, false);
+  assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(d))), d);
+  assert.equal(({}).polluted, undefined);
+});
+
+test('an extra yearly window that crosses New Year is open in January', () => {
+  const j = L.normalizeJournal({ name: 'J', opens: '2027-07-01', closes: '2027-08-31', repeat: 'yearly', extraWindows: [{ opens: '12-01', closes: '01-31' }] });
+  const w = L.currentWindow(j, '2027-01-10');
+  assert.deepEqual([w.opens, w.closes], ['2026-12-01', '2027-01-31']);
+  assert.equal(L.currentWindow(j, '2027-02-10').opens, '2027-07-01');
+});
+
+test('directory dates announced for one year only do not repeat', () => {
+  const dir = L.loadDirectory({ rev: 1, checked: '2026-12-15', journals: [
+    { id: 'a', name: 'Once', url: 'https://a.org', windows: [['10-10', '11-20', 2026]] },
+    { id: 'b', name: 'Now', url: 'https://b.org', windows: [['12-01', '01-31', 2026]] },
+    { id: 'c', name: 'Yearly', url: 'https://c.org', windows: [['12-01', '01-31']] },
+  ] });
+  const [a, b, c] = dir.journals;
+  assert.equal(L.dirState(a, T27).kind, 'unknown');
+  assert.match(L.periodText(a, T27), /^Last read Oct 10, 2026 to Nov 20, 2026\./);
+  assert.equal(L.dirState(a, '2027-10-15').kind, 'unknown'); // next fall is not assumed
+  assert.deepEqual([L.dirState(b, T27).kind, L.dirState(b, T27).closes], ['open', '2027-01-31']);
+  assert.equal(L.dirState(b, '2027-02-01').kind, 'unknown');
+  assert.equal(L.dirState(c, '2027-12-05').kind, 'open');
+  const j = L.dirToJournal(b, T27, '');
+  assert.deepEqual([j.opens, j.closes, j.repeat], ['2026-12-01', '2027-01-31', 'none']);
+  assert.deepEqual(L.dirChanges(j, Object.assign({}, b, { checked: '2027-01-01' }), T27), []);
+  // a copy saved while the directory still called it yearly is offered the correction
+  const old = L.normalizeJournal({ name: 'Now', dirId: 'b', opens: '2025-12-01', closes: '2026-01-31', repeat: 'yearly', checked: '2026-12-01' });
+  assert.equal(L.dirChanges(old, b, T27)[0].theirs, 'Dec 1, 2026 to Jan 31, 2027');
+});
+
+test('format rules: unknown values are dropped, yours win, the directory fills the gaps', () => {
+  assert.equal(L.hasRules({ via: 'pigeon', blind: 'maybe', types: ['exe'] }), false);
+  const r = L.rulesFor({ rules: { font: 'Garamond', blind: 'yes' } }, { rules: { font: 'Times New Roman', size: '12', blind: 'no', via: 'form' } });
+  assert.deepEqual([r.font, r.size, r.blind, r.via], ['Garamond', '12', 'yes', 'form']);
+});
+
+test('bios: the longest that fits, or the shortest with a warning', () => {
+  const d = doc27();
+  assert.equal(L.pickBio(d.settings.kit).key, 'bio');
+  assert.equal(L.pickBio(d.settings.kit, 150).key, 'bioLong');
+  assert.equal(L.pickBio(d.settings.kit, 50).key, 'bio');
+  assert.equal(L.pickBio(d.settings.kit, 5).key, 'bioShort');
+  assert.deepEqual([L.pickBio(d.settings.kit, 2).key, L.pickBio(d.settings.kit, 2).fits], ['bioShort', false]);
+  assert.equal(L.pickBio({}).text, '');
+});
+
+test('title lists follow American punctuation', () => {
+  assert.equal(L.titleList(['A']), '“A”');
+  assert.equal(L.titleList(['A', 'B']), '“A” and “B”');
+  assert.equal(L.titleList(['A', 'Why?', 'C']), '“A,” “Why?”, and “C”');
+});
+
+test('cover letter fills in, says simultaneous only when it is, and leaves no gaps', () => {
+  const d = doc27();
+  const j1 = L.journalById(d, 'j1');
+  const l = L.buildLetter(d, j1, {}, ['p1', 'p3']);
+  assert.match(l.body, /^Dear Editors of Alpha,\n\nPlease consider my two poems for publication: “Hymn” and “Kin.”\n\nSam Rivera is a poet/);
+  assert.equal(l.simultaneous, false);
+  assert.doesNotMatch(l.body, /simultaneous|\{|\n\n\n/);
+  assert.equal(l.titleField, 'Hymn, Kin');
+  assert.deepEqual(l.missing, []);
+  d.submissions.push(L.normalizeSubmission({ id: 's', journalId: 'j2', poemIds: ['p1'], sentDate: T27 }));
+  assert.equal(L.buildLetter(d, j1, {}, ['p1']).simultaneous, true);
+  assert.match(L.buildLetter(d, j1, {}, ['p1']).body, /if the poem is accepted elsewhere/);
+  assert.equal(L.buildLetter(d, j1, {}, ['p1'], { simultaneous: false }).simultaneous, false);
+  assert.match(L.buildLetter(d, j1, {}, ['p2']).body, /“Who Prays\?”\n/);
+  L.saveKit(d, { letter: 'Hi {journal}: {titles} {nonsense}\n{handles}', handles: '' });
+  assert.equal(L.buildLetter(d, j1, {}, ['p1']).body, 'Hi Alpha: “Hymn” {nonsense}');
+  assert.deepEqual(L.buildLetter(L.normalize({ poems: [{ id: 'p', title: 'P' }] }), null, {}, ['p']).missing, ['your name', 'a bio', 'your email']);
+});
+
+test('file names leave your name out when they read blind', () => {
+  const d = doc27();
+  assert.deepEqual(L.fileNames(d, {}, ['p1', 'p2']), ['Rivera_Poems.docx']);
+  assert.deepEqual(L.fileNames(d, { files: 'each', types: ['pdf'] }, ['p1', 'p2']), ['Rivera_Hymn.pdf', 'Rivera_WhoPrays.pdf']);
+  assert.deepEqual(L.fileNames(d, { blind: 'yes' }, ['p1']), ['Poems.docx']);
+  assert.deepEqual(L.fileNames(d, { files: 'body' }, ['p1']), []);
+});
+
+test('the send checklist tells their rules apart from common practice', () => {
+  const d = doc27();
+  const by = (c, id) => c.items.find((i) => i.id === id);
+  const plain = L.sendChecklist(d, L.journalById(d, 'j1'), null, ['p1', 'p2', 'p3', 'p4']);
+  assert.equal(plain.known, false);
+  assert.deepEqual([by(plain, 'count').level, by(plain, 'type').level, by(plain, 'name').level], ['fix', 'usual', 'usual']);
+  assert.match(by(plain, 'count').text, /Take out 1\./);
+  const j = L.normalizeJournal({ name: 'X', fee: null, rules: { via: 'email', sendTo: 'a@b.c', subject: 'POETRY', font: 'EB Garamond', spacing: '1.5', blind: 'yes', bioWords: 3, files: 'each', letterIn: 'email', pagesPerPoem: 2 } });
+  const c = L.sendChecklist(d, j, null, ['p1']);
+  assert.equal(c.known, true);
+  assert.match(by(c, 'type').text, /EB Garamond, 1\.5 spacing\. They do not say otherwise, so also 12 pt\./);
+  assert.match(by(c, 'name').text, /read blind/);
+  assert.equal(by(c, 'bio').level, 'fix');
+  assert.match(by(c, 'via').text, /a@b\.c, with the subject line POETRY/);
+  assert.match(by(c, 'files').text, /Hymn\.docx/);
+  assert.doesNotMatch(JSON.stringify(c), /Rivera_/);
+  assert.equal(by(c, 'fee').level, 'usual');
+});
+
+test('withdrawals: one note per journal, with how to send it, and ticking it clears the alert', () => {
+  const d = doc27();
+  d.journals[2].simSubs = 'yes';
+  d.submissions.push(
+    L.normalizeSubmission({ id: 's1', journalId: 'j1', poemIds: ['p1', 'p3'], sentDate: '2026-12-01' }),
+    L.normalizeSubmission({ id: 's2', journalId: 'j2', poemIds: ['p1', 'p2', 'p3'], sentDate: '2026-12-01' }),
+    L.normalizeSubmission({ id: 's3', journalId: 'j3', poemIds: ['p1'], sentDate: '2026-12-01' }));
+  L.acceptSubmission(d, 's1', ['p1', 'p3'], T27);
+  const w = L.withdrawals(d, null);
+  assert.deepEqual(w.map((x) => [x.journal.name, x.poems.length, x.whole]), [['Beta', 2, false], ['Gamma', 1, true]]);
+  assert.equal(w[0].note.subject, 'WITHDRAW');
+  assert.match(w[0].note.body, /withdraw “Hymn” and “Kin” from consideration, as they have been accepted elsewhere\. The other poem in my submission is still available\./);
+  assert.match(w[0].note.body, /Best,\nSam Rivera$/);
+  assert.equal(w[1].note.subject, 'Withdrawal: “Hymn”');
+  L.markWithdrawn(d, 's2', ['p1', 'p3'], T27);
+  L.markWithdrawn(d, 's3', ['p1'], T27);
+  assert.deepEqual(L.withdrawals(d, null), []);
+  assert.equal(d.submissions[1].status, 'pending'); // the third poem is still there
+  assert.equal(d.submissions[2].status, 'withdrawn');
+});
+
+test('withdrawing on Submittable: the button only when every poem comes out', () => {
+  const d = doc27();
+  d.journals.forEach((j) => { j.rules = L.normalizeRules({ via: 'submittable' }); });
+  d.submissions.push(L.normalizeSubmission({ id: 's1', journalId: 'j1', poemIds: ['p1'] }), L.normalizeSubmission({ id: 's2', journalId: 'j2', poemIds: ['p1', 'p2'] }), L.normalizeSubmission({ id: 's3', journalId: 'j3', poemIds: ['p1'] }));
+  L.acceptSubmission(d, 's1', ['p1'], T27);
+  const w = L.withdrawals(d, null);
+  assert.match(w[0].how, /Do not use the Withdraw button/);
+  assert.match(w[1].how, /choose Withdraw/);
+});
+
+test('logging a batch: fees add up, exclusive journals are caught, directory journals are added once', () => {
+  const d = doc27();
+  L.setBudget(d, '2026-12', 5);
+  const dir = L.loadDirectory({ rev: 1, checked: '2026-12-15', journals: [{ id: 'dd', name: 'Delta', url: 'https://d.org', yearRound: true, fee: 3, simSubs: 'yes' }] });
+  const drafts = [{ journalId: 'j3', poemIds: ['p1'], feePaid: 0 }, { journalId: 'j2', poemIds: ['p1'], feePaid: 3 }, { dirId: 'dd', poemIds: ['p2', 'p2', 'gone'], feePaid: 3 }, { journalId: 'j1', poemIds: [], feePaid: null }];
+  const c = L.checkBatch(d, dir, drafts, T27, T27);
+  assert.equal(d.submissions.length, 0); // checking changes nothing
+  assert.equal(d.journals.length, 3);
+  assert.deepEqual([c.ready, c.fees, c.budget, c.left], [3, 6, 5, -1]);
+  assert.match(c.rows[1].warnings.join(' '), /also going to Gamma, which does not take simultaneous/);
+  assert.match(c.rows[2].warnings.join(' '), /over your \$5 fee budget/);
+  assert.deepEqual([c.rows[3].ok, c.rows[3].warnings], [false, ['Pick at least one poem.']]);
+  const r = L.logBatch(d, dir, drafts, T27, T27);
+  assert.deepEqual(r, { logged: 3, added: 1, fees: 6 });
+  assert.deepEqual(d.submissions[2].poemIds, ['p2']);
+  assert.equal(L.logBatch(d, dir, [{ dirId: 'dd', poemIds: ['p3'] }], T27, T27).added, 0);
+});
+
+const planDir = () => L.loadDirectory({ rev: 1, checked: '2026-12-15', journals: [
+  { id: 'q1', name: 'Quick One', url: 'https://q.org', yearRound: true, fee: 0, replyDays: 14, simSubs: 'yes', maxPoems: 3 },
+  { id: 'big', name: 'Big Pay', url: 'https://b.org', yearRound: true, fee: 0, payPerPoem: 500, pays: 'yes', replyDays: 240, simSubs: 'yes' },
+  { id: 'fl', name: 'Gulf Coast Notes', url: 'https://f.org', windows: [['01-01', '01-20']], fee: 4, focus: ['florida'], simSubs: 'yes' },
+  { id: 'w', name: 'Women Only', url: 'https://w.org', yearRound: true, fee: 0, focus: ['women'], only: ['women'], simSubs: 'yes' },
+  { id: 'fee', name: 'Pricey', url: 'https://p.org', yearRound: true, fee: 30, simSubs: 'yes' },
+  { id: 'nd', name: 'No Dates', url: 'https://n.org', fee: 0 },
+  { id: 'gone', name: 'Last Year', url: 'https://l.org', windows: [['01-05', '01-25', 2026]], fee: 0 },
+  { id: 'x', name: 'Steady', url: 'https://x.org', yearRound: true, fee: 3, replyDays: 90, simSubs: 'yes' },
+] });
+
+test('planning a month: budget, fit, a mix of odds, and nothing it should not suggest', () => {
+  assert.equal(L.planDefaultMonth('2026-12-22'), '2026-12');
+  assert.equal(L.planDefaultMonth('2026-12-28'), '2027-01');
+  const d = doc27();
+  L.setBudget(d, '2026-12', 8);
+  const p = L.planMonth(d, planDir(), { month: '2027-01', focus: ['florida'], count: 8 }, T27);
+  const names = p.picks.map((x) => x.name);
+  for (const n of ['Quick One', 'Big Pay', 'Gulf Coast Notes', 'Alpha']) assert.ok(names.includes(n), n);
+  for (const n of ['Women Only', 'Pricey', 'No Dates', 'Last Year']) assert.ok(!names.includes(n), n);
+  assert.equal(p.unknownDates, 2);
+  assert.ok(p.feeTotal <= 8, 'inside the budget: ' + p.feeTotal);
+  const fl = p.picks.find((x) => x.name === 'Gulf Coast Notes');
+  assert.deepEqual([fl.sendBy, fl.kind], ['2027-01-20', 'steady']);
+  assert.match(fl.reasons.join(', '), /Looks for Florida/);
+  assert.equal(p.picks.find((x) => x.name === 'Big Pay').kind, 'long');
+  assert.equal(p.picks.find((x) => x.name === 'Quick One').kind, 'quick');
+  assert.ok(p.picks.every((x) => x.poemIds.length >= 1 && x.poemIds.length <= 3 && !x.poemIds.includes('p4')));
+  assert.ok(p.picks.every((x, i) => i === 0 || p.picks[i - 1].sendBy <= x.sendBy));
+  // the journal that wants poems to itself never shares one
+  const g = p.picks.find((x) => x.name === 'Gamma');
+  if (g) for (const id of g.poemIds) assert.equal(p.picks.filter((x) => x.poemIds.includes(id)).length, 1);
+  assert.equal(d.submissions.length, 0);
+});
+
+test('planning leaves out journals that have your poems, skipped ones, and paid ones when asked', () => {
+  const d = doc27();
+  d.submissions.push(L.normalizeSubmission({ id: 's', journalId: 'j1', poemIds: ['p1'], sentDate: '2026-12-15' }));
+  const p = L.planMonth(d, planDir(), { month: '2026-12', freeOnly: true, skip: ['d:q1'] }, T27);
+  const names = p.picks.map((x) => x.name);
+  assert.ok(!names.includes('Alpha') && !names.includes('Quick One') && !names.includes('Steady') && !names.includes('Beta'));
+  assert.equal(p.feeTotal, 0);
+  assert.deepEqual(L.planMonth(L.normalize({}), planDir(), {}, T27).picks, []);
+  assert.deepEqual(L.planMonth(d, planDir(), { month: '2026-10' }, T27).picks, []);
+  L.savePlanPrefs(d, { count: 5, focus: ['florida', 'nope'] });
+  assert.deepEqual(d.settings.plan, { count: 5, perPacket: 3, focus: ['florida'], freeOnly: false });
 });
