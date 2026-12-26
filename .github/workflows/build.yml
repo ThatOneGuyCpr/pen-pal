@@ -85,6 +85,24 @@ jobs:
             if ($p.ExitCode -ne 0) { exit 1 }
           }
 
+      # Explorer marks every file it extracts from a downloaded zip, and .NET won't load marked libraries.
+      # Nothing else here goes through Explorer, so without this step a crash on a fresh download goes unseen.
+      - name: A freshly downloaded copy opens
+        shell: pwsh
+        run: |
+          function Mark($dir) { Get-ChildItem $dir -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" } }
+          Copy-Item dist\PenPal marked -Recurse
+          Mark "$pwd\marked\_internal"  # not PenPal.exe: that brings up the "are you sure?" prompt people click through
+          $dll = "$pwd\marked\_internal\pythonnet\runtime\Python.Runtime.dll"
+          if (-not (Get-Item $dll -Stream Zone.Identifier -ErrorAction SilentlyContinue)) { Write-Host "the mark did not stick"; exit 1 }
+          $out = "$pwd\marked-smoke.txt"
+          $p = Start-Process -FilePath marked\PenPal.exe -ArgumentList '--smoke', $out -PassThru
+          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Host "it hung or showed an error"; exit 1 }
+          if (Test-Path $out) { Get-Content $out } else { Write-Host "no result file: the app crashed" }
+          if ($p.ExitCode -ne 0) { exit 1 }
+          if (Get-Item $dll -Stream Zone.Identifier -ErrorAction SilentlyContinue) { Write-Host "the mark is still there"; exit 1 }
+          Write-Host "ok   a marked copy unblocks itself and opens"
+
       - name: Keep the title bar screenshots on the ci-screens-windows branch (for review)
         if: github.event_name != 'pull_request'
         shell: pwsh
@@ -154,7 +172,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_VERSION: "2.7.0"
+          OLD_VERSION: "2.8.0"
         run: |
           Get-Process PenPal -ErrorAction SilentlyContinue | Stop-Process -Force
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v$env:OLD_VERSION/PenPal-windows.zip" -OutFile old-release.zip

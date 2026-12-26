@@ -37,6 +37,23 @@ STAGE = "_update"
 USER_AGENT = "PenPal-updater"
 
 
+def unblock(folder, remove=os.remove):
+    """Take Windows' "this came from the internet" mark off the program's own files, and return how many had it.
+    Explorer puts the mark (a Zone.Identifier stream) on every file it extracts from a downloaded zip, and .NET
+    then refuses to load the marked libraries the window needs: "Failed to resolve Python.Runtime.Loader".
+    This is what ticking Unblock on the zip does, only for the files next to PenPal.exe that Pen Pal put there."""
+    n = 0
+    for root, _dirs, files in os.walk(os.path.join(folder, INTERNAL)):
+        for name in files:
+            if name.lower().endswith((".dll", ".exe", ".pyd")):
+                try:
+                    remove(os.path.join(root, name) + ":Zone.Identifier")
+                    n += 1
+                except OSError:
+                    pass  # not marked, or a folder we can't write to
+    return n
+
+
 def parse_version(v):
     """'v2.10.1' -> (2, 10, 1). Anything after a '-' (pre-release) is ignored. Bad input -> ()."""
     v = str(v or "").strip().lstrip("vV").split("-")[0]

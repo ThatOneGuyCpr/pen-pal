@@ -31,7 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 
 APP_NAME = "Pen Pal"
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.8.1"
 
 
 def frozen():

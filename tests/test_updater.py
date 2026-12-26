@@ -4,6 +4,7 @@ import http.client
 import http.server
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -89,6 +90,26 @@ class UpdaterTests(unittest.TestCase):
                 return d.snapshot()
             time.sleep(0.02)
         self.fail("download never finished")
+
+    def test_unblock_covers_the_program_files_only(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "_internal", "pythonnet", "runtime"))
+        os.makedirs(os.path.join(d, "data"))
+        dll = os.path.join(d, "_internal", "pythonnet", "runtime", "Python.Runtime.dll")
+        for p in (dll, os.path.join(d, "_internal", "a.pyd"), os.path.join(d, "_internal", "page.html"), os.path.join(d, "data", "x.dll")):
+            open(p, "w").close()
+        asked = []
+
+        def remove(p):
+            asked.append(p)
+            if p.endswith("a.pyd:Zone.Identifier"):
+                raise FileNotFoundError(p)  # this one was not marked
+
+        self.assertEqual(updater.unblock(d, remove), 1)
+        self.assertEqual(sorted(asked), sorted([dll + ":Zone.Identifier", os.path.join(d, "_internal", "a.pyd") + ":Zone.Identifier"]))
+        self.assertTrue(os.path.exists(dll))
+        self.assertEqual(updater.unblock(os.path.join(d, "nowhere")), 0)
 
     def test_versions(self):
         self.assertEqual(updater.parse_version("v2.10.1"), (2, 10, 1))

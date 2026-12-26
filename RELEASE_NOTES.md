@@ -1,3 +1,11 @@
+Pen Pal 2.8.1
+
+Fixed:
+- On a computer where Pen Pal was freshly downloaded, it could stop with "Failed to resolve Python.Runtime.Loader.Initialize" instead of opening. Windows marks everything extracted from a downloaded zip, and then refuses to load a part the window needs. Pen Pal now clears that mark from its own files when it starts.
+- If the window can't open for any reason, you get a plain message saying what to do instead of a page of code.
+
+Your data isn't touched. The iPhone app doesn't need an update.
+
 Pen Pal 2.8.0
 
 New:

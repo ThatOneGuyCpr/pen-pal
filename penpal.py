@@ -710,6 +710,9 @@ def main():
     ap.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
+    # Before anything loads .NET: a copy extracted from a downloaded zip would crash on opening its window.
+    unblocked = updater.unblock(server.app_dir()) if server.frozen() and notify.is_windows() else 0
+
     if args.finish_update:
         exit_now(run_finish_update(args.finish_update, args.wait_pid))
 
@@ -726,6 +729,8 @@ def main():
     log_path = setup_logging(server.MACHINE_DIR)
     LOG.info("Pen Pal %s starting (%s, Python %s, frozen=%s)", server.APP_VERSION, sys.platform, sys.version.split()[0], server.frozen())
     LOG.info("data file %s; log %s", server.DATA_FILE, log_path)
+    if unblocked:
+        LOG.info("took the downloaded-file mark off %d program files", unblocked)
     problem = check_data_file()
     try:
         import webview  # noqa: PLC0415
@@ -772,9 +777,34 @@ def main():
             if err:
                 LOG.warning("notification registration: %s", err)
         threading.Thread(target=register, daemon=True).start()
-    webview.start()
+    try:
+        webview.start()
+    except Exception as e:  # noqa: BLE001
+        LOG.exception("the window could not open")
+        tell(window_trouble(e, log_path))
+        exit_now(1)
     LOG.info("window closed")
     httpd.shutdown()
+
+
+def window_trouble(err, log_path):
+    """What to say when Windows won't let the window open, in place of a traceback."""
+    if "Python.Runtime" in str(err):
+        why = ("Windows is blocking part of Pen Pal because it was downloaded.\n\nTo fix it: delete this Pen Pal folder (but keep its data folder, "
+               "if it has one), right-click PenPal-windows.zip, choose Properties, tick Unblock, press OK, and extract it again.")
+    else:
+        why = "Pen Pal's window could not open: %s" % err
+    return why + "\n\nYour poems and submissions are safe. Details are in:\n%s" % log_path
+
+
+def tell(text):
+    """A plain Windows message box: it needs none of the parts that may have failed."""
+    if notify.is_windows():
+        import ctypes  # noqa: PLC0415
+
+        ctypes.windll.user32.MessageBoxW(None, text, "Pen Pal", 0x10)
+    else:
+        print(text)
 
 
 def open_window(webview, url, frameless):

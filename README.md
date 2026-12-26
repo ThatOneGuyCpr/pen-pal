@@ -21,6 +21,8 @@ The **Desk** shows what needs you: poems to withdraw because they were taken els
 2. Right-click it, choose **Extract All**, and put the **Pen Pal** folder anywhere you can write to (your Desktop, or Documents). Keep `PenPal.exe` and the `_internal` folder next to it together.
 3. Double-click `PenPal.exe`. Windows may show a blue SmartScreen box the first time, because the app isn't signed. Click **More info**, then **Run anyway**.
 
+If a version before 2.8.1 stops with "Failed to resolve Python.Runtime.Loader", Windows is blocking the extracted files. Delete the folder (keep its `data` folder if there is one), right-click the zip, choose **Properties**, tick **Unblock**, and extract it again.
+
 Since 2.6 Pen Pal comes as a folder instead of a single `PenPal.exe`. A single-file program has to unpack itself every time it starts, and Windows Defender sometimes mistook that for a Trojan and removed it. The folder build doesn't do that, and since 2.7 it carries its own name, version and starter program. If Defender ever does remove it, Windows Security, Virus & threat protection, Protection history has a Restore button, and your data is kept separately either way.
 
 It needs Windows 10 or 11 (they include the Edge WebView2 engine the window uses). Nothing is sent anywhere: Pen Pal only answers to your own computer.
