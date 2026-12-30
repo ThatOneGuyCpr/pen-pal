@@ -1,0 +1,818 @@
+[
+{
+"id": "x-islandia",
+"name": "Islandia Journal",
+"url": "https://islandiajournal.com/",
+"start": 1400
+},
+{
+"id": "x-sinking-city",
+"name": "Sinking City",
+"url": "https://www.sinkingcitylitmag.com/",
+"start": 1400
+},
+{
+"id": "x-805-lit",
+"name": "805 Lit + Art",
+"url": "https://www.805lit.org/",
+"start": 1400
+},
+{
+"id": "x-sweet-lit",
+"name": "Sweet Lit",
+"url": "https://sweetlit.com/",
+"start": 1400
+},
+{
+"id": "x-obra-artifact",
+"name": "Obra/Artifact",
+"url": "https://obraartifact.com/",
+"start": 1400
+},
+{
+"id": "x-panhandler",
+"name": "Panhandler Magazine",
+"url": "https://panhandlermagazine.com/",
+"start": 1400
+},
+{
+"id": "x-wraparound-south",
+"name": "Wraparound South",
+"url": "https://wraparoundsouth.org/",
+"start": 1400
+},
+{
+"id": "x-bridge-eight",
+"name": "Bridge Eight",
+"url": "https://bridgeeight.com/",
+"start": 1400
+},
+{
+"id": "x-birmingham-poetry-review",
+"name": "Birmingham Poetry Review",
+"url": "https://www.uab.edu/cas/englishpublications/birmingham-poetry-review",
+"start": 1400
+},
+{
+"id": "x-southern-poetry-review",
+"name": "Southern Poetry Review",
+"url": "https://www.southernpoetryreview.org/",
+"start": 1400
+},
+{
+"id": "x-cumberland-river-review",
+"name": "Cumberland River Review",
+"url": "https://www.cumberlandriverreview.com/",
+"start": 1400
+},
+{
+"id": "x-good-river-review",
+"name": "Good River Review",
+"url": "https://goodriverreview.com/",
+"start": 1400
+},
+{
+"id": "x-louisville-review",
+"name": "The Louisville Review",
+"url": "https://www.louisvillereview.org/",
+"start": 1400
+},
+{
+"id": "x-louisiana-literature",
+"name": "Louisiana Literature",
+"url": "https://www.louisianaliterature.org/",
+"start": 1400
+},
+{
+"id": "x-xavier-review",
+"name": "Xavier Review",
+"url": "https://www.xavierreview.com/",
+"start": 1400
+},
+{
+"id": "x-delta-poetry-review",
+"name": "Delta Poetry Review",
+"url": "https://deltapoetryreview.com/submissions.html",
+"start": 1400
+},
+{
+"id": "x-waccamaw",
+"name": "Waccamaw",
+"url": "https://waccamawjournal.com/",
+"start": 1400
+},
+{
+"id": "x-poem-hla",
+"name": "POEM",
+"url": "https://www.hlahsv.org/POEM.html",
+"start": 1400
+},
+{
+"id": "x-carolina-quarterly",
+"name": "The Carolina Quarterly",
+"url": "https://thecarolinaquarterly.com/",
+"start": 1400
+},
+{
+"id": "x-cave-wall",
+"name": "Cave Wall",
+"url": "https://www.cavewallpress.com/",
+"start": 1400
+},
+{
+"id": "x-pembroke",
+"name": "Pembroke Magazine",
+"url": "https://pembrokemagazine.com/",
+"start": 1400
+},
+{
+"id": "x-kestrel",
+"name": "Kestrel",
+"url": "https://www.fairmontstate.edu/kestrel/",
+"start": 1400
+},
+{
+"id": "x-salvation-south",
+"name": "Salvation South",
+"url": "https://www.salvationsouth.com/",
+"start": 1400
+},
+{
+"id": "x-susurrus",
+"name": "Susurrus",
+"url": "https://susurrusmagazine.com/",
+"start": 1400
+},
+{
+"id": "x-reckon-review",
+"name": "Reckon Review",
+"url": "https://reckonreview.com/",
+"start": 1400
+},
+{
+"id": "x-dead-mule",
+"name": "Dead Mule School of Southern Literature",
+"url": "https://deadmule.com/",
+"start": 1400
+},
+{
+"id": "x-well-read",
+"name": "Well Read Magazine",
+"url": "https://www.wellreadmagazine.com/",
+"start": 1400
+},
+{
+"id": "x-broad-river-review",
+"name": "Broad River Review",
+"url": "https://broadriverreview.org/",
+"start": 1400
+},
+{
+"id": "x-main-street-rag",
+"name": "The Main Street Rag",
+"url": "https://mainstreetrag.com/",
+"start": 1400
+},
+{
+"id": "x-cold-mountain-review",
+"name": "Cold Mountain Review",
+"url": "https://www.coldmountainreview.org/",
+"start": 1400
+},
+{
+"id": "x-peauxdunque",
+"name": "Peauxdunque Review",
+"url": "https://peauxdunquereview.com/",
+"start": 1400
+},
+{
+"id": "x-tusculum-review",
+"name": "The Tusculum Review",
+"url": "https://ttr.tusculum.edu/",
+"start": 1400
+},
+{
+"id": "x-emrys",
+"name": "Emrys Journal",
+"url": "https://www.emrys.org/",
+"start": 1400
+},
+{
+"id": "x-relief",
+"name": "Relief",
+"url": "https://www.reliefjournal.com/",
+"start": 1400
+},
+{
+"id": "x-snapdragon",
+"name": "Snapdragon",
+"url": "https://www.snapdragonjournal.com/submit",
+"start": 1400
+},
+{
+"id": "x-mcneese-review",
+"name": "The McNeese Review",
+"url": "https://www.mcneese.edu/the-mcneese-review/",
+"start": 1400
+},
+{
+"id": "x-arts-and-letters",
+"name": "Arts & Letters",
+"url": "https://artsandletters.gcsu.edu/",
+"start": 1400
+},
+{
+"id": "x-cimarron-review",
+"name": "Cimarron Review",
+"url": "https://cimarronreview.com/",
+"start": 1400
+},
+{
+"id": "x-asheville-poetry-review",
+"name": "Asheville Poetry Review",
+"url": "https://www.ashevillepoetryreview.com/",
+"start": 1400
+},
+{
+"id": "x-south-85",
+"name": "South 85 Journal",
+"url": "https://south85journal.com/",
+"start": 1400
+},
+{
+"id": "x-petigru-review",
+"name": "The Petigru Review",
+"url": "https://thepetigrureview.com/",
+"start": 1400
+},
+{
+"id": "x-zone-3",
+"name": "Zone 3",
+"url": "https://www.zone3press.com/",
+"start": 1400
+},
+{
+"id": "x-blue-mountain-review",
+"name": "The Blue Mountain Review",
+"url": "https://www.southerncollectiveexperience.com/the-blue-mountain-review/",
+"start": 1400
+},
+{
+"id": "x-african-american-review",
+"name": "African American Review",
+"url": "https://afamreview.org/",
+"start": 1400
+},
+{
+"id": "x-transition",
+"name": "Transition",
+"url": "https://transitionmagazine.fas.harvard.edu/",
+"start": 1400
+},
+{
+"id": "x-a-gathering-together",
+"name": "A Gathering Together",
+"url": "https://www.agatheringtogether.com/",
+"start": 1400
+},
+{
+"id": "x-auburn-avenue",
+"name": "Auburn Avenue",
+"url": "https://www.theauburnavenue.com/",
+"start": 1400
+},
+{
+"id": "x-root-work",
+"name": "Root Work Journal",
+"url": "https://www.rootworkjournal.org/",
+"start": 1400
+},
+{
+"id": "x-rigorous",
+"name": "Rigorous",
+"url": "https://www.rigorous-mag.com/submissions.html",
+"start": 1400
+},
+{
+"id": "x-mosaic",
+"name": "Mosaic Literary Magazine",
+"url": "https://mosaicmagazine.org/",
+"start": 1400
+},
+{
+"id": "x-lolwe",
+"name": "Lolwe",
+"url": "https://lolwe.org/",
+"start": 1400
+},
+{
+"id": "x-isele",
+"name": "Isele Magazine",
+"url": "https://iselemagazine.com/",
+"start": 1400
+},
+{
+"id": "x-agbowo",
+"name": "Agbowó",
+"url": "https://agbowo.org/",
+"start": 1400
+},
+{
+"id": "x-killens-review",
+"name": "Killens Review of Arts & Letters",
+"url": "https://centerforblackliterature.org/",
+"start": 1400
+},
+{
+"id": "x-pluck",
+"name": "pluck!",
+"url": "https://aaas.as.uky.edu/",
+"start": 1400
+},
+{
+"id": "x-langston-hughes-review",
+"name": "The Langston Hughes Review",
+"url": "https://www.psupress.org/journals/jnls_LHR.html",
+"start": 1400
+},
+{
+"id": "x-scalawag",
+"name": "Scalawag",
+"url": "https://scalawagmagazine.org/",
+"start": 1400
+},
+{
+"id": "x-brittle-paper",
+"name": "Brittle Paper",
+"url": "https://brittlepaper.com/",
+"start": 1400
+},
+{
+"id": "x-voicemail-poems",
+"name": "Voicemail Poems",
+"url": "https://voicemailpoems.org/",
+"start": 1400
+},
+{
+"id": "x-genre-urban-arts",
+"name": "GENRE: URBAN ARTS",
+"url": "https://www.genreurbanarts.com/",
+"start": 1400
+},
+{
+"id": "x-hopkins-review",
+"name": "The Hopkins Review",
+"url": "https://hopkinsreview.com/",
+"start": 1400
+},
+{
+"id": "x-christian-century",
+"name": "The Christian Century",
+"url": "https://www.christiancentury.org/submission-guidelines-poetry",
+"start": 1400
+},
+{
+"id": "x-america-magazine",
+"name": "America",
+"url": "https://www.americamagazine.org/submissions",
+"start": 1400
+},
+{
+"id": "x-presence",
+"name": "Presence: A Journal of Catholic Poetry",
+"url": "https://www.catholicpoetryjournal.com/",
+"start": 1400
+},
+{
+"id": "x-vita-poetica",
+"name": "Vita Poetica",
+"url": "https://www.vitapoetica.org/",
+"start": 1400
+},
+{
+"id": "x-heart-of-flesh",
+"name": "Heart of Flesh",
+"url": "https://heartoffleshlit.com/",
+"start": 1400
+},
+{
+"id": "x-reformed-journal",
+"name": "Reformed Journal",
+"url": "https://reformedjournal.com/",
+"start": 1400
+},
+{
+"id": "x-amethyst-review",
+"name": "Amethyst Review",
+"url": "https://amethystmagazine.org/",
+"start": 1400
+},
+{
+"id": "x-psaltery-and-lyre",
+"name": "Psaltery & Lyre",
+"url": "https://psalteryandlyre.org/submissions/",
+"start": 1400
+},
+{
+"id": "x-pensive",
+"name": "Pensive",
+"url": "https://www.pensivejournal.com/",
+"start": 1400
+},
+{
+"id": "x-windhover",
+"name": "The Windhover",
+"url": "https://www.umhb.edu/",
+"start": 1400
+},
+{
+"id": "x-sojourners",
+"name": "Sojourners",
+"url": "https://sojo.net/magazine/write",
+"start": 1400
+},
+{
+"id": "x-radix",
+"name": "Radix",
+"url": "https://radixmagazine.com/",
+"start": 1400
+},
+{
+"id": "x-fare-forward",
+"name": "Fare Forward",
+"url": "https://farefwd.com/",
+"start": 1400
+},
+{
+"id": "x-dappled-things",
+"name": "Dappled Things",
+"url": "https://www.dappledthings.org/",
+"start": 1400
+},
+{
+"id": "x-solum",
+"name": "Solum Journal",
+"url": "https://solumpress.com/",
+"start": 1400
+},
+{
+"id": "x-agape-review",
+"name": "Agape Review",
+"url": "https://agapereview.com/",
+"start": 1400
+},
+{
+"id": "x-calla-press",
+"name": "Calla Press",
+"url": "https://www.callapresspublishing.com/",
+"start": 1400
+},
+{
+"id": "x-first-things",
+"name": "First Things",
+"url": "https://www.firstthings.com/submissions",
+"start": 1400
+},
+{
+"id": "x-plough",
+"name": "Plough Quarterly",
+"url": "https://www.plough.com/",
+"start": 1400
+},
+{
+"id": "x-tiferet",
+"name": "Tiferet",
+"url": "https://tiferetjournal.com/",
+"start": 1400
+},
+{
+"id": "x-braided-way",
+"name": "Braided Way",
+"url": "https://braidedway.org/",
+"start": 1400
+},
+{
+"id": "x-leaping-clear",
+"name": "Leaping Clear",
+"url": "https://www.leapingclear.org/",
+"start": 1400
+},
+{
+"id": "x-penwood-review",
+"name": "The Penwood Review",
+"url": "https://www.penwoodreview.com/",
+"start": 1400
+},
+{
+"id": "x-time-of-singing",
+"name": "Time of Singing",
+"url": "https://www.timeofsinging.com/",
+"start": 1400
+},
+{
+"id": "x-earth-and-altar",
+"name": "Earth & Altar",
+"url": "https://earthandaltarmag.com/",
+"start": 1400
+},
+{
+"id": "x-the-other-journal",
+"name": "The Other Journal",
+"url": "https://theotherjournal.com/",
+"start": 1400
+},
+{
+"id": "x-months-to-years",
+"name": "Months to Years",
+"url": "https://www.monthstoyears.org/",
+"start": 1400
+},
+{
+"id": "x-healing-muse",
+"name": "The Healing Muse",
+"url": "https://www.thehealingmuse.org/",
+"start": 1400
+},
+{
+"id": "x-intima",
+"name": "Intima",
+"url": "https://www.theintima.org/",
+"start": 1400
+},
+{
+"id": "x-examined-life",
+"name": "The Examined Life Journal",
+"url": "https://examinedlifejournal.com/",
+"start": 1400
+},
+{
+"id": "x-kaleidoscope",
+"name": "Kaleidoscope",
+"url": "https://www.udsakron.org/services/kaleidoscope/",
+"start": 1400
+},
+{
+"id": "x-please-see-me",
+"name": "Please See Me",
+"url": "https://pleaseseeme.com/",
+"start": 1400
+},
+{
+"id": "x-awakenings-review",
+"name": "The Awakenings Review",
+"url": "https://awakeningsproject.org/",
+"start": 1400
+},
+{
+"id": "x-anti-heroin-chic",
+"name": "Anti-Heroin Chic",
+"url": "http://heroinchic.weebly.com/",
+"start": 1400
+},
+{
+"id": "x-pulse",
+"name": "Pulse",
+"url": "https://pulsevoices.org/",
+"start": 1400
+},
+{
+"id": "x-ars-medica",
+"name": "Ars Medica",
+"url": "https://ars-medica.ca/",
+"start": 1400
+},
+{
+"id": "x-elevation-review",
+"name": "The Elevation Review",
+"url": "https://www.theelevationreview.com/submit",
+"start": 1400
+},
+{
+"id": "x-open-minds-quarterly",
+"name": "Open Minds Quarterly",
+"url": "https://openmindsquarterly.com/",
+"start": 1400
+},
+{
+"id": "x-as-it-ought-to-be",
+"name": "As It Ought to Be Magazine",
+"url": "https://asitoughttobemagazine.com/",
+"start": 1400
+},
+{
+"id": "x-sunlight-press",
+"name": "The Sunlight Press",
+"url": "https://www.thesunlightpress.com/",
+"start": 1400
+},
+{
+"id": "x-autumn-sky",
+"name": "Autumn Sky Poetry Daily",
+"url": "https://autumnskypoetrydaily.com/",
+"start": 1400
+},
+{
+"id": "x-gyroscope-review",
+"name": "Gyroscope Review",
+"url": "https://www.gyroscopereview.com/",
+"start": 1400
+},
+{
+"id": "x-poetry-breakfast",
+"name": "Poetry Breakfast",
+"url": "https://poetrybreakfast.com/",
+"start": 1400
+},
+{
+"id": "x-dewdrop",
+"name": "The Dewdrop",
+"url": "https://thedewdrop.org/",
+"start": 1400
+},
+{
+"id": "x-rogue-agent",
+"name": "Rogue Agent",
+"url": "http://www.rogueagentjournal.com/",
+"start": 1400
+},
+{
+"id": "x-valparaiso",
+"name": "Valparaiso Poetry Review",
+"url": "https://www.valpo.edu/valparaiso-poetry-review/",
+"start": 1400
+},
+{
+"id": "x-ghost-city-review",
+"name": "Ghost City Review",
+"url": "https://ghostcitypress.com/",
+"start": 1400
+},
+{
+"id": "x-stone-circle-review",
+"name": "Stone Circle Review",
+"url": "https://stonecirclereview.com/",
+"start": 1400
+},
+{
+"id": "x-moist",
+"name": "Moist Poetry Journal",
+"url": "https://moistpoetryjournal.com/",
+"start": 1400
+},
+{
+"id": "x-bear-review",
+"name": "Bear Review",
+"url": "https://www.bearreview.com/",
+"start": 1400
+},
+{
+"id": "x-dialogist",
+"name": "Dialogist",
+"url": "https://dialogist.org/",
+"start": 1400
+},
+{
+"id": "x-the-shore",
+"name": "The Shore",
+"url": "https://www.theshorepoetry.org/",
+"start": 1400
+},
+{
+"id": "x-radar-poetry",
+"name": "Radar Poetry",
+"url": "https://www.radarpoetry.com/",
+"start": 1400
+},
+{
+"id": "x-sugar-house-review",
+"name": "Sugar House Review",
+"url": "https://sugarhousereview.com/",
+"start": 1400
+},
+{
+"id": "x-vox-populi",
+"name": "Vox Populi",
+"url": "https://voxpopulisphere.com/",
+"start": 1400
+},
+{
+"id": "x-slipstream",
+"name": "Slipstream",
+"url": "http://www.slipstreampress.org/",
+"start": 1400
+},
+{
+"id": "x-chiron-review",
+"name": "Chiron Review",
+"url": "https://chironreview.com/",
+"start": 1400
+},
+{
+"id": "x-rats-ass-review",
+"name": "Rat's Ass Review",
+"url": "https://ratsassreview.net/",
+"start": 1400
+},
+{
+"id": "x-paterson-literary-review",
+"name": "Paterson Literary Review",
+"url": "https://www.patersonliteraryreview.com/",
+"start": 1400
+},
+{
+"id": "x-verse-virtual",
+"name": "Verse-Virtual",
+"url": "https://www.verse-virtual.org/",
+"start": 1400
+},
+{
+"id": "x-your-daily-poem",
+"name": "Your Daily Poem",
+"url": "https://yourdailypoem.com/",
+"start": 1400
+},
+{
+"id": "x-sheila-na-gig",
+"name": "Sheila-Na-Gig",
+"url": "https://sheilanagigblog.com/",
+"start": 1400
+},
+{
+"id": "x-evening-street-review",
+"name": "Evening Street Review",
+"url": "https://eveningstreetpress.com/",
+"start": 1400
+},
+{
+"id": "x-heal",
+"name": "HEAL",
+"url": "https://med.fsu.edu/heal",
+"start": 1400
+},
+{
+"id": "x-bodega",
+"name": "Bodega",
+"url": "https://www.bodegamag.com/submissions",
+"start": 1400
+},
+{
+"id": "x-new-verse-news",
+"name": "The New Verse News",
+"url": "https://newversenews.blogspot.com/",
+"start": 1400
+},
+{
+"id": "x-literary-hatchet",
+"name": "Rise Up Review",
+"url": "http://www.riseupreview.com/",
+"start": 1400
+},
+{
+"id": "x-poets-for-science",
+"name": "Poetry Online",
+"url": "https://poetry.onl/",
+"start": 1400
+},
+{
+"id": "x-los-angeles-press",
+"name": "LEON Literary Review",
+"url": "https://leonliteraryreview.com/",
+"start": 1400
+},
+{
+"id": "x-macqueens",
+"name": "MacQueen's Quinterly",
+"url": "http://www.macqueensquinterly.com/",
+"start": 1400
+},
+{
+"id": "x-rust-belt",
+"name": "Belt Magazine",
+"url": "https://beltmag.com/",
+"start": 1400
+},
+{
+"id": "x-inquisitive-eater",
+"name": "Inkwell",
+"url": "https://inkwelljournal.org/",
+"start": 1400
+},
+{
+"id": "x-bluebird-word",
+"name": "The Bluebird Word",
+"url": "https://thebluebirdword.com/",
+"start": 1400
+},
+{
+"id": "x-pinhole",
+"name": "Pinhole Poetry",
+"url": "https://pinholepoetry.ca/",
+"start": 1400
+},
+{
+"id": "x-eclectica",
+"name": "Eclectica",
+"url": "https://www.eclectica.org/",
+"start": 1400
+}
+]

@@ -1,0 +1,30 @@
+name: Directory gather
+on:
+  push:
+    branches: [directory-gather]
+permissions:
+  contents: write
+jobs:
+  gather:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/directory-check.mjs --out out --gather --extra tools/candidates.json
+      # The page excerpts are other people's words, so they leave here encrypted instead of being republished.
+      - run: |
+          openssl rand -hex 32 > k
+          gzip -9 out/gather.json
+          mkdir send
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:k -in out/gather.json.gz -out send/gather.enc
+          openssl pkeyutl -encrypt -pubin -inkey tools/gather-key.pem -in k -out send/key.enc
+          cp out/report.md out/report.json send/
+          cd send
+          git init -q -b directory-gather-results
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -qm "Gather results"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" directory-gather-results
