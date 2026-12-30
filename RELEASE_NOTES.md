@@ -1,3 +1,16 @@
+Pen Pal 2.9.0
+
+New:
+- What kind of no it was. When a journal declines, say whether it was a form letter, a personal note, or an invitation to send more, and jot down what they said. The encouraging ones come back to the Desk under "Send again" when that journal is reading, move up in Plan the month, and can be mentioned in your next letter. Insights counts each kind.
+- Poems in Obsidian (Settings). Choose your vault and Pen Pal matches each poem to its note by title, fills in its line count, and opens the note from the poem or while you're sending. It reads a note only to count its lines. The poem is never saved, and your vault is never changed.
+- Find journals can filter by Faith, Grief and loss, and Illness and recovery, and the search box looks at what a journal says it wants.
+- The directory has 242 journals: six new ones, six dead guidelines links replaced, and fees, reply times or limits filled in or corrected for about 30.
+
+Fixed:
+- Some fields showed when they shouldn't, such as "Date they replied" on a submission that's still waiting, and extra reading periods on a journal that has only one.
+
+Update your iPhone too (Pen Pal for iPhone 1.5.0), so both know about the new parts.
+
 Pen Pal 2.8.1
 
 Fixed:

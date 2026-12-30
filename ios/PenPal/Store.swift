@@ -76,7 +76,8 @@ final class Store {
     func start() {
         loadDirectory()
         if demoScreen == "connect" { phase = .needsFolder; return }
-        guard let url = FolderAccess.restore() else { phase = .needsFolder; return }
+        vault = FolderAccess.vault.restore().map { VaultFolder(url: $0) }
+        guard let url = FolderAccess.data.restore() else { phase = .needsFolder; return }
         open(DataFolder(url: url))
         if demoScreen.isEmpty { checkDirectory(force: false) }
     }
@@ -170,7 +171,7 @@ final class Store {
     /// Use a folder: the data already in it, or a fresh file when it has none.
     func connect(_ url: URL) {
         do {
-            try FolderAccess.remember(url)
+            try FolderAccess.data.remember(url)
         } catch {
             phase = .problem("Pen Pal could not keep access to that folder: \(error.localizedDescription)")
             return
@@ -187,7 +188,7 @@ final class Store {
     }
 
     func forgetFolder() {
-        FolderAccess.forget()
+        FolderAccess.data.forget()
         folder = nil
         timer?.invalidate()
         phase = .needsFolder
@@ -284,6 +285,7 @@ final class Store {
         "saveKit": "Changed the submission kit", "markWithdrawn": "Marked work withdrawn", "acceptPoems": "Recorded an answer",
         "logBatch": "Logged several submissions", "savePlan": "Changed the plan", "addPlanned": "Added journals",
         "saveGroup": "Saved a group", "removeGroup": "Deleted a group",
+        "setReply": "Recorded an answer", "snoozeWarm": "Put off sending again", "applyNotes": "Linked poems to Obsidian",
     ]
 
     /// Change the document: catch up with the file first, apply the change in logic.js, then save.
@@ -430,6 +432,44 @@ final class Store {
         }
     }
 
+    // MARK: - the Obsidian vault (this iPhone's access to it; which note is which is in your data)
+
+    private(set) var vault: VaultFolder?
+
+    /// Use a folder as the vault. Returns something to tell you, or "" when all is well.
+    func connectVault(_ url: URL) -> String {
+        _ = url.startAccessingSecurityScopedResource()
+        let v = VaultFolder(url: url)
+        let right = v.looksRight
+        if !right {
+            let inside = v.vaultsInside
+            if !inside.isEmpty { return "Your vaults are inside that folder. Open it and pick the vault itself: \(inside.joined(separator: ", "))." }
+        }
+        do { try FolderAccess.vault.remember(url) } catch { return "Pen Pal could not keep access to that folder: \(error.localizedDescription)" }
+        vault = v
+        return right ? "" : "Pen Pal did not see Obsidian's own settings in that folder. If notes do not open, pick the folder Obsidian opens."
+    }
+
+    func forgetVault() {
+        FolderAccess.vault.forget()
+        vault = nil
+    }
+
+    func listNotes() async -> [String] {
+        guard let v = vault else { return [] }
+        return await Task.detached(priority: .userInitiated) { v.notes() }.value
+    }
+
+    /// Opens a note just long enough to count its lines. The text goes no further than this function.
+    func countNote(_ path: String, title: String) async -> NoteCount {
+        guard let v = vault else { return .failed("Choose your vault first.") }
+        let read = await Task.detached(priority: .userInitiated) { Result { try v.text(of: path) } }.value
+        switch read {
+        case .success(let text): return .lines(Int(bridge.run("countNote", text, title)?.toInt32() ?? 0))
+        case .failure(let error): return .failed(error.localizedDescription)
+        }
+    }
+
     // MARK: - what the screens read (each touches `version`, so it redraws after a change)
 
     var settings: DocSettings? { _ = version; return bridge.json(DocSettings.self, "settings", today) }
@@ -451,14 +491,22 @@ final class Store {
     func sendForm(_ journalId: String, subId: String = "") -> SendForm? { _ = version; return bridge.json(SendForm.self, "sendForm", journalId, today, subId) }
     func subForm(_ id: String) -> SubForm? { bridge.json(SubForm.self, "subForm", id) }
     func budget(_ ym: String) -> BudgetModel? { _ = version; return bridge.json(BudgetModel.self, "budget", ym, today) }
-    var insights: Insights? { _ = version; return bridge.json(Insights.self, "insights") }
+    var insights: Insights? { _ = version; return bridge.json(Insights.self, "insights", today) }
+    func replyKinds(_ subId: String) -> [ReplyKind] { bridge.json([ReplyKind].self, "replyKinds", subId, today) ?? [] }
+    var vaultInfo: VaultInfo? { _ = version; return bridge.json(VaultInfo.self, "vault") }
+    /// Notes next to poems. A nil folder lets the rules guess which one the poems are in.
+    func noteModel(_ paths: [String], folder: String?) -> NoteModel? {
+        _ = version
+        return folder.map { bridge.json(NoteModel.self, "noteModel", jsonText(paths), $0) } ?? bridge.json(NoteModel.self, "noteModel", jsonText(paths))
+    }
+    func findNote(_ paths: [String], title: String) -> String { bridge.raw("findNote", jsonText(paths), title) ?? "" }
     var groups: [GroupRow] { _ = version; return bridge.json([GroupRow].self, "groups", today) ?? [] }
     func group(_ id: String) -> GroupDetail? { _ = version; return bridge.json(GroupDetail.self, "group", id, today) }
     var groupPoems: [PoemChoice] { _ = version; return bridge.json([PoemChoice].self, "groupPoems") ?? [] }
-    func sendHelp(journalId: String, poemIds: [String], simultaneous: Bool?, why: Bool, date: String) -> SendHelp? {
+    func sendHelp(journalId: String, poemIds: [String], simultaneous: Bool?, why: Bool, again: Bool? = nil, date: String) -> SendHelp? {
         _ = version
-        struct Ask: Encodable { let journalId: String; let poemIds: [String]; let simultaneous: Bool?; let why: Bool; let date: String }
-        return bridge.json(SendHelp.self, "sendHelp", jsonText(Ask(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, date: date)))
+        struct Ask: Encodable { let journalId: String; let poemIds: [String]; let simultaneous: Bool?; let why: Bool; let again: Bool?; let date: String }
+        return bridge.json(SendHelp.self, "sendHelp", jsonText(Ask(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, again: again, date: date)))
     }
     var kit: KitModel? { _ = version; return bridge.json(KitModel.self, "kit") }
     func kitPreview(_ k: Kit) -> String { _ = version; return bridge.raw("kitPreview", jsonText(k)) ?? "" }

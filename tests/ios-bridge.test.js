@@ -292,7 +292,7 @@ test('directory: filters, saved searches, detail and newer details', () => {
   assert.ok(d.items[0].facts.includes('Pays $40 a poem'));
   assert.deepEqual(d.items[0].focus, ['Black writers', 'Florida']);
   const meta = J(PP.findMeta());
-  assert.equal(meta.focus.length, 16);
+  assert.equal(meta.focus.length, 19);
   assert.equal(meta.saved.length, 0);
   assert.ok(PP.saveFind('Free and open', JSON.stringify({ maxFee: 0, when: 'open' })));
   assert.equal(J(PP.findMeta()).saved[0].opts.maxFee, 0);
@@ -467,4 +467,68 @@ test('2.8 on the phone: poem length and season, editor and why, minimums and gro
   assert.equal(PP.removeGroup(id), true);
   assert.deepEqual(J(PP.groups(TODAY)), []);
   assert.equal(PP.group(id, TODAY), 'null');
+});
+
+test('2.9 on the phone: what kind of no, the Desk nudge, the letter and Insights', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  PP.logSubmission(JSON.stringify({ journalId: 'pl', poemIds: ['p1'], sentDate: '2026-01-05' }));
+  const sub = J(PP.subs(TODAY)).pending.find((s) => s.journalId === 'pl');
+  const kinds = J(PP.replyKinds(sub.id, TODAY));
+  assert.deepEqual(kinds.map((k) => [k.key, k.warm]), [['form', false], ['personal', true], ['invited', true]]);
+  assert.match(kinds[2].plan, /on your Desk/);
+  assert.equal(PP.setReply(JSON.stringify({ id: sub.id, kind: 'invited', notes: ' Loved "Salt". ', remind: true }), '2026-02-01'), true);
+  const row = J(PP.subs(TODAY)).done.find((s) => s.id === sub.id);
+  assert.deepEqual([row.status, row.replyKind, row.kindLabel, row.notes], ['rejected', 'invited', 'Asked to see more', 'Loved "Salt".']);
+  assert.equal(J(PP.journals(TODAY, 'all', '')).items.find((j) => j.id === 'pl').warm, 'Asked to see more');
+  assert.match(J(PP.journal('pl', TODAY)).warm, /^Asked to see more in February 2026\.$/);
+  // changing the kind later keeps the day they answered
+  PP.setReply(JSON.stringify({ id: sub.id, kind: 'personal' }), TODAY);
+  const again = JSON.parse(PP.json()).submissions.find((s) => s.id === sub.id);
+  assert.deepEqual([again.replyKind, again.responseDate, again.notes], ['personal', '2026-02-01', 'Loved "Salt".']);
+  PP.setReply(JSON.stringify({ id: sub.id, kind: 'invited' }), TODAY);
+  const day = TODAY; // inside its fall reading period, which opened after they answered
+  const need = J(PP.desk(day)).needs.find((n) => n.kind === 'again');
+  assert.ok(need && need.journalId === 'pl' && /asked to see more in February 2026/.test(need.text) && /You noted: Loved/.test(need.text), JSON.stringify(need));
+  PP.snoozeWarm(need.subId, day);
+  assert.ok(!J(PP.desk(day)).needs.some((n) => n.kind === 'again'));
+  const h = J(PP.sendHelp(JSON.stringify({ journalId: 'pl', poemIds: ['p2'], date: day })));
+  assert.equal(h.again, true);
+  assert.match(h.letter, /Thank you for inviting me to send more work after my January 2026 submission\./);
+  assert.doesNotMatch(J(PP.sendHelp(JSON.stringify({ journalId: 'pl', poemIds: ['p2'], date: day, again: false }))).letter, /inviting/);
+  const i = J(PP.insights(TODAY));
+  assert.deepEqual(i.kinds.map((k) => k.text), ['0', '0', '1']);
+  assert.match(i.again[0].line, /^Asked to see more in February 2026\./);
+  assert.equal(PP.setReply(JSON.stringify({ id: 'nope', kind: 'form' }), TODAY), false);
+});
+
+test('2.9 on the phone: Obsidian notes matched, counted and linked, with none of the text saved', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const titles = JSON.parse(PP.json()).poems.map((p) => p.title);
+  const paths = ['Poems/' + titles[0] + '.md', 'Poems/Fresh.md', 'Work/Plan.md'];
+  assert.deepEqual(J(PP.vault()), { vault: '', folder: '', linked: 0, total: titles.length });
+  const m = J(PP.noteModel(JSON.stringify(paths), null));
+  assert.equal(m.folder, 'Poems', 'the folder is guessed');
+  assert.deepEqual(m.folders, [{ path: 'Poems', count: 2 }, { path: 'Work', count: 1 }]);
+  const row = m.rows.find((r) => r.title === titles[0]);
+  assert.equal(row.path, paths[0]);
+  assert.deepEqual(m.loose.map((n) => n.title), ['Fresh']);
+  assert.equal(J(PP.noteModel(JSON.stringify(paths), '')).loose.length, 0, 'the whole vault: nothing offered to add');
+  assert.equal(PP.findNote(JSON.stringify(paths), titles[0].toUpperCase()), paths[0]);
+  assert.equal(PP.findNote(JSON.stringify(paths), 'Nope'), '');
+  const n = PP.countNote('# ' + titles[0] + '\n\nfirst secret line\nsecond\n', titles[0]);
+  assert.equal(n, 2);
+  assert.equal(PP.applyNotes(JSON.stringify({ vault: 'My Vault', folder: 'Poems', links: [{ poemId: row.id, path: row.path, lines: n }], add: [{ path: 'Poems/Fresh.md', lines: 9, status: 'draft' }] })), '1 linked, 1 line count updated, 1 poem added');
+  const p = J(PP.poem(row.id, TODAY));
+  assert.deepEqual([p.obsidian, p.lines], [paths[0], '2']);
+  assert.match(p.noteLink, /^obsidian:\/\/open\?vault=My%20Vault&file=Poems%2F/);
+  assert.ok(!PP.json().includes('secret'));
+  const links = J(PP.sendHelp(JSON.stringify({ journalId: 'pl', poemIds: [row.id], date: TODAY }))).noteLinks;
+  assert.deepEqual(links.map((x) => x.title), [titles[0]]);
+  // a form that knows nothing of notes leaves the link alone; an empty one unlinks
+  PP.savePoem(JSON.stringify({ id: row.id, title: titles[0], status: 'ready', notes: '' }));
+  assert.equal(J(PP.poem(row.id, TODAY)).obsidian, paths[0]);
+  PP.savePoem(JSON.stringify({ id: row.id, title: titles[0], status: 'ready', notes: '', obsidian: '' }));
+  assert.equal(J(PP.poem(row.id, TODAY)).obsidian, '');
 });

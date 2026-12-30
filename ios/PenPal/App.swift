@@ -101,7 +101,8 @@ struct MainTabs: View {
         if s.hasPrefix("group:") { poemsPath.append(GroupRoute(id: String(s.dropFirst(6)))) }
         if s == "find" || s == "filters" || s == "quickadd" || s.hasPrefix("dir:") { tab = 1; journalsPath.append(FindRoute()) }
         if s.hasPrefix("dir:") { journalsPath.append(DirRoute(id: String(s.dropFirst(4)))) }
-        if s == "sent" || s == "insights" || s.hasPrefix("editsub:") { tab = 3 }
+        if s == "obsidian" { tab = 4; settingsPath.append(ObsidianRoute()) }
+        if s == "sent" || s == "insights" || s.hasPrefix("editsub:") || s.hasPrefix("reply:") { tab = 3 }
         if s == "insights" { sentPath.append(InsightsRoute()) }
         if s == "budget" { deskPath.append(BudgetRoute()) }
         if s == "settings" || s == "kit" { tab = 4 }

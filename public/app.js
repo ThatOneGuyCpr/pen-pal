@@ -370,6 +370,12 @@
       rows.push(needRow('Follow up', 'blue', esc(jn) + ' has had <b>' + esc(titlesOf(L.activePoemIds(x.sub))) + '</b> for ' + x.waiting + ' days. ' + esc(why),
         sbtn('Copy query', 'copy-query', attr('id', x.sub.id)) + sbtn('I followed up', 'queried', attr('id', x.sub.id)) + sbtn('Snooze', 'snooze-query', attr('id', x.sub.id)) + sbtn('Update', 'status-sub', attr('id', x.sub.id))));
     }
+    for (const x of L.encouragers(data, t).filter((y) => y.due)) {
+      const url = safeUrl(x.journal.url);
+      rows.push(needRow('Send again', 'blue', '<b>' + esc(x.journal.name) + '</b> ' + esc(L.warmText(x)) + '. ' + (x.unknown ? 'Pen Pal does not know when they read next, so look at their page.' : x.closes ? 'They are open until ' + fmtDate(x.closes) + '.' : 'They read all year.') +
+        (x.sub.notes ? '<div class="sub">' + esc(x.sub.notes) + '</div>' : ''),
+        sbtn('Send poems', 'new-sub', attr('journal', x.journal.id), true) + (url ? '<a class="btn small" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + sbtn('Not now', 'snooze-warm', attr('id', x.sub.id))));
+    }
     for (const x of L.rightsReminders(data, t)) {
       rows.push(needRow('Reprint', 'muted', '<b>' + esc(q(x.poem.title)) + '</b> comes out of its exclusive period' + (x.placedAt ? ' with ' + esc(x.placedAt) : '') +
         ' on ' + fmtDate(x.date) + ' (' + dueWords(x.daysAway) + '). After that you can offer it as a reprint where they take them.',
@@ -502,14 +508,14 @@
       [['all', 'All'], ['draft', 'Draft'], ['ready', 'Ready'], ['out', 'Out'], ['published', 'Published']]
         .map((o) => '<option value="' + o[0] + '"' + (ui.poemFilter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
       '<input id="poemQuery" type="search" placeholder="Search titles" aria-label="Search titles" value="' + esc(ui.poemQuery) + '" style="width:12rem">' +
-      '<button data-act="bulk-poems">Add several</button><button class="primary" data-act="add-poem">Add poem</button></div>' +
+      '<button data-act="obsidian">' + (data.poems.some((p) => p.obsidian) ? 'Obsidian' : 'Link to Obsidian') + '</button><button data-act="bulk-poems">Add several</button><button class="primary" data-act="add-poem">Add poem</button></div>' +
       '<p class="hint">Titles and notes only. Keep the poems themselves wherever you already store them.</p>' + groupsCard();
     if (!rows.length) {
       return html + '<div class="empty">' + (data.poems.length ? 'No poems match that filter.' : 'No poems yet. Add your titles to get started.') + '</div>';
     }
     html += '<table><thead><tr><th>Title</th><th>Status</th><th>Where</th><th>Notes</th><th></th></tr></thead><tbody>' +
       rows.map(({ p, state }) =>
-        '<tr><td><b>' + esc(p.title) + '</b></td><td>' + chip(state, POEM_LABEL[state]) + '</td><td>' + poemWhere(p, state) + '</td><td class="sub">' + (poemSize(p) ? '<div>' + esc(poemSize(p)) + '</div>' : '') + esc(p.notes) + '</td><td class="nowrap"><div class="btnrow">' +
+        '<tr><td><b>' + esc(p.title) + '</b>' + (noteButton(p) ? '<div class="sub">' + noteButton(p) + '</div>' : '') + '</td><td>' + chip(state, POEM_LABEL[state]) + '</td><td>' + poemWhere(p, state) + '</td><td class="sub">' + (poemSize(p) ? '<div>' + esc(poemSize(p)) + '</div>' : '') + esc(p.notes) + '</td><td class="nowrap"><div class="btnrow">' +
         (state === 'published' ? '' : '<button class="small" data-act="new-sub" data-poem="' + esc(p.id) + '">Send out</button>') +
         (state === 'published' ? '' : '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">Where can it go?</button>') +
         '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">History</button>' +
@@ -602,9 +608,10 @@
     const e = r.entry;
     const period = L.periodText(e, t);
     const ready = data.poems.filter((p) => L.poemState(data, p) === 'ready');
+    const warmed = r.mine ? L.encouragement(data, r.mine.id) : null;
     const unseen = r.mine ? ready.filter((p) => !data.submissions.some((s) => s.journalId === r.mine.id && s.poemIds.includes(p.id))) : ready;
     const hist = r.mine
-      ? (r.sent ? 'You have sent here ' + r.sent + ' time' + (r.sent === 1 ? '' : 's') + '. ' : 'Nothing sent here yet. ') + unseen.length + ' of your ready poems have not been seen by this journal.'
+      ? (r.sent ? 'You have sent here ' + r.sent + ' time' + (r.sent === 1 ? '' : 's') + '. ' : 'Nothing sent here yet. ') + (warmed ? 'They ' + L.warmText(warmed) + (warmed.used ? ', and you have sent there again since. ' : '. ') : '') + unseen.length + ' of your ready poems have not been seen by this journal.'
       : 'Not in your journals yet. ' + unseen.length + ' ready poem' + (unseen.length === 1 ? '' : 's') + ' could go here.';
     const changes = r.mine ? L.dirChanges(r.mine, e, t) : [];
     const rules = L.rulesFor(r.mine, e);
@@ -894,7 +901,7 @@
       '<label>Show deadlines on the Desk for the next (days)<input id="deskDays" type="number" min="7" max="180" step="1" value="' + st.deskDays + '"></label>' +
       '<button class="primary" data-act="save-reminders">Save</button></section>' + remindCard();
     const right = updateCard() +
-      dataCard() +
+      dataCard() + obsidianCard() +
       '<section class="card"><h2>About</h2><p style="margin:0;font-size:14px">Pen Pal ' + esc(info.version || '') + '. Your poems stay in your own files; Pen Pal keeps titles and notes.<br>' +
       'Journal directory: ' + dir.journals.length + ' journals, checked ' + (dir.checked ? fmtDate(dir.checked) : 'by hand') + '.</p>' +
       '<p style="margin:10px 0 0"><a href="https://github.com/ThatOneGuyCpr/pen-pal" target="_blank" rel="noopener noreferrer">Pen Pal on GitHub</a></p></section>';
@@ -1085,6 +1092,159 @@
     );
   }
 
+  // ----- poems kept in Obsidian. Which note is which, and what counts as a line, is decided in logic.js.
+  let vaultNow = { vault: '', name: '', error: '', known: [] }; // where the vault is on this PC
+  async function loadVault() {
+    try { const r = await fetch('/api/obsidian'); if (r.ok) vaultNow = await r.json(); } catch (e) { /* optional */ }
+  }
+  async function listNotes() {
+    const r = await fetch('/api/obsidian/notes');
+    const b = await r.json();
+    if (!r.ok) throw new Error(b.error || 'HTTP ' + r.status);
+    return b;
+  }
+  // Opens each note just long enough to count its lines. The text is not kept, here or in the data file.
+  async function countNotes(items, onPart) {
+    const out = new Map();
+    for (let i = 0; i < items.length; i += 20) {
+      const part = items.slice(i, i + 20);
+      const res = await putJSON('/api/obsidian/read', { paths: part.map((x) => x.path) });
+      for (const x of part) {
+        const n = res.notes[x.path] || { error: 'Could not open the note.' };
+        out.set(x.path, n.error ? { error: n.error } : L.countLines(n.text, x.title));
+      }
+      if (onPart) onPart(out);
+    }
+    return out;
+  }
+  function openNote(poem) {
+    const link = L.noteLink(data, poem);
+    if (!link) { toast('Link this poem to its note first.'); return; }
+    const a = desktopApi();
+    if (a && a.open_note) { a.open_note(link).then((err) => { if (err) toast(err); }, () => toast('Could not open Obsidian.')); return; }
+    const el = document.createElement('a');
+    el.href = link;
+    document.body.appendChild(el);
+    el.click();
+    el.remove();
+  }
+  const noteButton = (p, cls) => (L.noteLink(data, p) ? '<button type="button" class="' + (cls || 'link') + '" data-act="open-note" data-id="' + esc(p.id) + '">Open in Obsidian</button>' : '');
+  function obsidianCard() {
+    const saved = data.settings.obsidian.vault;
+    const n = data.poems.filter((p) => p.obsidian).length;
+    const linked = n ? n + ' of your ' + data.poems.length + ' poems ' + (n === 1 ? 'is' : 'are') + ' linked to a note.' : 'No poems are linked yet.';
+    return '<section class="card" id="obsidianCard"><h2>Obsidian</h2>' +
+      (vaultNow.vault
+        ? '<p style="margin:0 0 6px">Your vault: <b>' + esc(vaultNow.name) + '</b>. ' + esc(linked) + '</p><p class="hint"><code>' + esc(vaultNow.vault) + '</code></p>' + (vaultNow.error ? '<p class="hint" style="color:var(--red)">' + esc(vaultNow.error) + '</p>' : '')
+        : saved ? '<p style="margin:0 0 6px">Your poems are linked to the vault <b>' + esc(saved) + '</b>. ' + esc(linked) + '</p><p class="hint">Opening a note works as it is. To match notes and count lines here, show Pen Pal where the vault is on this PC.</p>'
+          : '<p class="hint" style="margin-top:0">If your poems live in Obsidian, link the vault: open a poem\'s note from here, and have its lines counted for you. Pen Pal opens a note only to count it. The poems are never saved here.</p>') +
+      '<div class="btnrow">' + (vaultNow.vault ? '<button class="small primary" data-act="obsidian">Match my poems</button><button class="small" data-act="obsidian-vault">Change vault</button><button class="small" data-act="obsidian-off">Disconnect this PC</button>'
+        : '<button class="small primary" data-act="obsidian-vault">' + (saved ? 'Find the vault on this PC' : 'Link my vault') + '</button>') + '</div></section>';
+  }
+  function vaultDialog() {
+    const a = desktopApi();
+    const known = vaultNow.known || [];
+    openDialog(
+      '<h2>Your Obsidian vault</h2><p class="hint" style="margin-top:0">Pen Pal lists your notes by name and opens a poem\'s note only to count its lines. It never changes your vault, and never saves a poem.</p>' +
+      (known.length ? '<div class="sub" style="margin:0 0 6px">Vaults Obsidian has on this PC:</div><div class="btnrow" style="margin:0 0 12px">' + known.map((v) => '<button type="button" class="small" data-pick="' + esc(v.path) + '" title="' + esc(v.path) + '">' + esc(v.name) + '</button>').join('') + '</div>' : '') +
+      '<label>Vault folder<div class="folderrow"><input name="vault" autocomplete="off" spellcheck="false" placeholder="C:\\Users\\you\\iCloudDrive\\iCloud~md~obsidian\\Notes" value="' + esc(vaultNow.vault || (known.length === 1 ? known[0].path : '')) + '">' +
+      (a && a.pick_folder ? '<button type="button" class="small" id="browseVault">Browse</button>' : '') + '</div></label>' + actionsHtml({ save: 'Use this vault' }),
+      (fd, action, form) => {
+        const v = String(fd.get('vault') || '').trim();
+        if (!v) return setErr(form, 'Pick your vault, or paste the path to it.');
+        putJSON('/api/obsidian', { vault: v }).then((res) => {
+          vaultNow = res;
+          L.saveVault(data, Object.assign({ vault: res.name }, res.inside ? { folder: res.inside } : res.name === data.settings.obsidian.vault ? {} : { folder: '' }));
+          commitQuiet();
+          notesDialog();
+        }, (e) => setErr(form, e.message));
+        return false;
+      },
+      (form) => {
+        const input = $('[name=vault]', form);
+        form.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.pick; }));
+        const br = $('#browseVault', form);
+        if (br) br.addEventListener('click', async () => { const f = await a.pick_folder(input.value || ''); if (f) input.value = f; });
+        input.focus();
+      }
+    );
+  }
+  // Every poem next to its note, with the line count, plus notes that are not poems here yet.
+  async function notesDialog() {
+    let found;
+    try { found = await listNotes(); } catch (e) { toast(e.message); return; }
+    if (!found.notes.length) { infoDialog('No notes there', '<p>Pen Pal found no notes in ' + esc(vaultNow.name) + '. Check that it is the vault Obsidian opens.</p>'); return; }
+    let folder = L.guessNoteFolder(found.folders, data.settings.obsidian.folder), m, counts = new Map(), run = 0;
+    const lineText = (poem, path) => {
+      const c = counts.get(path);
+      if (!path) return '';
+      if (!c) return 'Reading…';
+      if (c.error) return c.error;
+      return c.lines ? c.lines + (poem.lines && poem.lines !== c.lines ? ' (you had ' + poem.lines + ')' : '') : 'No lines found';
+    };
+    openDialog(
+      '<h2>Poems in Obsidian</h2><p class="hint" style="margin-top:0">Pen Pal matched these by title. Fix any that are wrong, or clear one to leave it unlinked. Line counts go on the poem, so its length is checked against each journal\'s limits.</p>' +
+      '<label>Your poems are in<select name="folder"><option value="">The whole vault (' + plural(found.notes.length, 'note') + ')</option>' + found.folders.map((f) => '<option value="' + esc(f.path) + '"' + (f.path === folder ? ' selected' : '') + '>' + esc(f.path) + ' (' + f.count + ')</option>').join('') + '</select></label>' +
+      '<datalist id="noteList"></datalist><div id="noteRows"></div>' + actionsHtml({ save: 'Save' }),
+      (fd, action, form) => {
+        const links = m.rows.map((r) => ({ poemId: r.poem.id, path: r.path, lines: (counts.get(r.path) || {}).lines }));
+        const known = new Set(found.notes.map((n) => n.path));
+        const bad = m.rows.find((r) => r.path && !known.has(r.path));
+        if (bad) return setErr(form, 'There is no note at ' + bad.path + '. Pick one from the list for ' + q(bad.poem.title) + '.');
+        const add = fd.getAll('add').map((path) => ({ path, title: L.noteTitle(path) }));
+        const status = String(fd.get('addAs') || 'ready');
+        const btn = $('button[value=save]', form);
+        btn.disabled = true;
+        btn.textContent = 'Reading…';
+        countNotes(add.filter((x) => !counts.has(x.path))).then((more) => {
+          more.forEach((v, k) => counts.set(k, v));
+          const res = L.applyNotes(data, links, add.map((x) => ({ path: x.path, status, lines: (counts.get(x.path) || {}).lines })));
+          L.saveVault(data, { vault: vaultNow.name, folder });
+          $('#dlg').close();
+          commit('Linked poems to Obsidian');
+          const said = [res.linked ? res.linked + ' linked' : '', res.counted ? plural(res.counted, 'line count') + ' updated' : '', res.added ? plural(res.added, 'poem') + ' added' : ''].filter(Boolean);
+          toast(said.length ? said.join(', ') + '.' : 'Nothing to change.');
+        }, (e) => { btn.disabled = false; btn.textContent = 'Save'; setErr(form, e.message); });
+        return false;
+      },
+      (form) => {
+        $('#dlg').classList.add('wide');
+        const box = $('#noteRows', form);
+        const fill = () => m.rows.forEach((r, i) => { const el = $('[data-lines="' + i + '"]', box); if (el) el.textContent = lineText(r.poem, r.path); });
+        const count = async () => {
+          const mine = ++run;
+          const known = new Set(found.notes.map((n) => n.path));
+          const todo = m.rows.filter((r) => r.path && known.has(r.path) && !counts.has(r.path)).map((r) => ({ path: r.path, title: r.poem.title }));
+          fill();
+          try { await countNotes(todo, (part) => { part.forEach((v, k) => counts.set(k, v)); if (mine === run) fill(); }); } catch (e) { setErr(form, e.message); }
+        };
+        const draw = () => {
+          m = L.matchNotes(data, found.notes, folder);
+          $('#noteList').innerHTML = m.notes.slice(0, 2000).map((n) => '<option value="' + esc(n.path) + '">').join('');
+          const loose = folder ? m.loose.slice(0, 200) : [];
+          box.innerHTML = (m.rows.length ? '<table><thead><tr><th>Poem</th><th>Note</th><th>Lines</th></tr></thead><tbody>' + m.rows.map((r, i) =>
+            '<tr><td><b>' + esc(r.poem.title) + '</b>' + (r.missing ? '<div class="sub">' + (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') + '</div>' : r.choices.length ? '<div class="sub">' + r.choices.length + ' notes have this title. Pick one.</div>' : '') + '</td>' +
+            '<td><input data-note="' + i + '" list="noteList" autocomplete="off" spellcheck="false" aria-label="Note for ' + esc(r.poem.title) + '" placeholder="' + (r.choices.length ? esc(r.choices[0]) : 'No match. Type to find it') + '" value="' + esc(r.path) + '"></td>' +
+            '<td class="sub nowrap" data-lines="' + i + '"></td></tr>').join('') + '</tbody></table>' : '<p class="hint">You have no poems in Pen Pal yet. Pick the folder yours are in and tick the ones to add.</p>') +
+            (loose.length ? '<details class="morefilters"' + (m.rows.length ? '' : ' open') + '><summary>Notes that are not in Pen Pal yet <span class="count">' + m.loose.length + '</span></summary><div class="btnrow" style="margin:10px 0"><label class="inline">Add the ticked ones as <select name="addAs"><option value="ready">Ready to send</option><option value="draft">Drafts</option></select></label><button type="button" class="small quiet" id="tickAll">Tick all</button></div>' +
+              loose.map((n) => '<label class="check"><input type="checkbox" name="add" value="' + esc(n.path) + '"> ' + esc(n.title) + '</label>').join('') + '</details>'
+              : !folder && found.folders.length ? '<p class="hint">Pick the folder your poems are in to see ones Pen Pal does not have yet.</p>' : '');
+          const all = $('#tickAll', box);
+          if (all) all.addEventListener('click', () => { const b = box.querySelectorAll('[name=add]'); const on = Array.from(b).some((x) => !x.checked); b.forEach((x) => { x.checked = on; }); all.textContent = on ? 'Untick all' : 'Tick all'; });
+          count();
+        };
+        $('[name=folder]', form).addEventListener('change', (ev) => { folder = ev.target.value; draw(); });
+        box.addEventListener('change', (ev) => {
+          if (ev.target.dataset.note === undefined) return;
+          m.rows[Number(ev.target.dataset.note)].path = ev.target.value.trim();
+          setErr(form, '');
+          count();
+        });
+        draw();
+      }
+    );
+  }
+
   // ----- reading-period reminders (Windows notifications; which ones is decided in logic.js)
   let remindTask = null; // what the program said about the daily check while Pen Pal is closed
   function bellButton(j, withLabel) {
@@ -1226,6 +1386,11 @@
     if (w.opens && w.opens > t) return chip('muted', 'Opens ' + rel(L.daysBetween(t, w.opens)));
     return chip('open', 'Open' + (w.closes ? ', ' + L.daysBetween(t, w.closes) + ' days left' : ''));
   }
+  // "Asked to see more" next to a journal's name, until you send there again.
+  function warmChip(journalId) {
+    const w = L.encouragement(data, journalId);
+    return w && !w.used ? '<div style="margin:4px 0">' + chip(w.kind === 'invited' ? 'blue' : 'plain', L.warmText(w).replace(/^./, (c) => c.toUpperCase())) + '</div>' : '';
+  }
   function viewJournals() {
     const t = today();
     const closeOf = (j) => L.currentWindow(j, t).closes || '9999';
@@ -1241,7 +1406,7 @@
         const url = safeUrl(j.url);
         const w = L.currentWindow(j, t);
         return '<tr><td><b>' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(j.name) + '</a>' : esc(j.name)) + '</b>' +
-          (j.notes ? '<div class="sub">' + esc(j.notes) + '</div>' : '') + '</td>' +
+          warmChip(j.id) + (j.notes ? '<div class="sub">' + esc(j.notes) + '</div>' : '') + '</td>' +
           '<td>' + windowChip(j, t) + '<div class="sub">' + (w.opens ? fmtDate(w.opens) : '') + (w.opens && w.closes ? ' to ' : '') + (w.closes ? fmtDate(w.closes) : '') +
           (L.isRecurring(j) ? '<br>Repeats every year' + (j.extraWindows.length ? '. Also ' + esc(L.windowsText(j.extraWindows)) : '') : '') +
           (j.dirId ? '<br>From the directory' + (j.checked ? ', checked ' + fmtDate(j.checked) : '') : '') + '</div></td>' +
@@ -1257,15 +1422,15 @@
   function viewSubs() {
     const t = today();
     const rows = data.submissions
-      .filter((s) => ui.subFilter === 'all' || s.status === ui.subFilter)
+      .filter((s) => ui.subFilter === 'all' || (ui.subFilter === 'warm' ? warm(s.replyKind) : s.status === ui.subFilter))
       .sort((a, b) => (b.sentDate || '').localeCompare(a.sentDate || ''));
     let html = '<div class="toolbar"><h2 style="margin:0">Submissions</h2><span class="grow"></span>' +
       '<label class="sub" style="margin:0">Show <select id="subFilter" style="width:auto">' +
-      [['all', 'All'], ['pending', 'Pending'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']]
+      [['all', 'All'], ['pending', 'Pending'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['warm', 'Encouraging'], ['withdrawn', 'Withdrawn']]
         .map((o) => '<option value="' + o[0] + '"' + (ui.subFilter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
       '<button data-act="batch">Log several</button><button class="primary" data-act="new-sub">Log a submission</button></div>';
     if (!rows.length) {
-      return html + '<div class="empty">' + (data.submissions.length ? 'Nothing with that status.' : 'No submissions yet. Log one when you send poems out.') + '</div>';
+      return html + '<div class="empty">' + (data.submissions.length ? (ui.subFilter === 'warm' ? 'No encouraging replies yet. When a journal writes you a real note or asks for more, say so when you mark it rejected.' : 'Nothing with that status.') : 'No submissions yet. Log one when you send poems out.') + '</div>';
     }
     html += '<table><thead><tr><th>Sent</th><th>Journal</th><th>Poems</th><th>Status</th><th></th></tr></thead><tbody>' +
       rows.map((s) => {
@@ -1281,7 +1446,7 @@
         const withdrawn = s.withdrawnPoemIds.length && s.status === 'pending' ? '<div class="sub">Withdrawn: ' + esc(titlesOf(s.withdrawnPoemIds)) + '</div>' : '';
         return '<tr><td class="nowrap">' + (s.sentDate ? fmtDate(s.sentDate) : '') + '</td><td><b>' + esc(journalName(s.journalId)) + '</b>' +
           (s.notes ? '<div class="sub">' + esc(s.notes) + '</div>' : '') + '</td><td>' + poems + withdrawn + '</td>' +
-          '<td>' + chip(s.status, SUB_LABEL[s.status]) + '<div class="sub">' + esc(note) + '</div></td><td class="nowrap"><div class="btnrow">' +
+          '<td>' + chip(s.status, SUB_LABEL[s.status]) + (s.replyKind ? '<div style="font-size:13px;margin-top:3px' + (warm(s.replyKind) ? ';font-weight:600' : '') + '">' + esc(L.replyLabel(s.replyKind)) + '</div>' : '') + '<div class="sub">' + esc(note) + '</div></td><td class="nowrap"><div class="btnrow">' +
           (s.status === 'pending'
             ? '<button class="small" data-act="status-sub" data-id="' + esc(s.id) + '" data-status="accepted">Accepted</button>' +
               '<button class="small" data-act="status-sub" data-id="' + esc(s.id) + '" data-status="rejected">Rejected</button>'
@@ -1361,6 +1526,7 @@
           '<div id="pubFields"><div class="row2"><label>Published in<input name="publishedWhere" maxlength="300" value="' + esc(p.publishedWhere) + '"></label>' +
           '<label>When<input name="publishedDate" maxlength="60" placeholder="2024" value="' + esc(p.publishedDate) + '"></label></div></div>') +
       '<div class="row2"><label>Lines<input type="number" name="lines" min="1" max="9999" step="1" value="' + (p.lines || '') + '"></label><label>Pages<input type="number" name="pages" min="1" max="999" step="1" value="' + (p.pages || '') + '"></label></div>' +
+      (vaultNow.vault || p.obsidian ? '<label>Obsidian note<div class="folderrow"><input name="obsidian" list="poemNotes" autocomplete="off" spellcheck="false" maxlength="600" placeholder="Poems/Title.md" value="' + esc(p.obsidian || '') + '">' + (id && L.noteLink(data, p) ? '<button type="button" class="small" data-act="open-note" data-id="' + esc(id) + '">Open</button>' : '') + '</div></label><datalist id="poemNotes"></datalist><p class="hint" id="noteInfo" aria-live="polite" style="margin-top:-6px"></p>' : '') +
       '<fieldset><legend>Season, if it has one</legend><div class="btnrow" style="gap:14px">' + L.SEASONS.map((x) => '<label class="check" style="margin:0"><input type="checkbox" name="season" value="' + x + '"' + (p.seasons.includes(x) ? ' checked' : '') + '> ' + x[0].toUpperCase() + x.slice(1) + '</label>').join('') + '</div></fieldset>' +
       '<p class="hint" style="margin-top:-6px">Optional. Used to check journals\' limits and match poems to the right issue.</p>' +
       '<label>Notes<textarea name="notes" rows="3" maxlength="5000">' + esc(p.notes) + '</textarea></label>' +
@@ -1377,6 +1543,12 @@
         const dup = data.poems.find((x) => x.id !== id && x.title.toLowerCase() === title.toLowerCase());
         if (dup && !confirm('You already have a poem called ' + q(dup.title) + '. Save anyway?')) return false;
         const fields = { title, notes: String(fd.get('notes')), lines: fd.get('lines'), pages: fd.get('pages'), seasons: fd.getAll('season') };
+        if (fd.has('obsidian')) {
+          const typed = String(fd.get('obsidian')).trim();
+          fields.obsidian = L.vaultPath(typed && !/\.md$/i.test(typed) ? typed + '.md' : typed);
+          if (typed && !fields.obsidian) return setErr(form, 'Pick the note from the list, or write its place in the vault, like Poems/Title.md.');
+          if (typed && !data.settings.obsidian.vault) L.saveVault(data, { vault: vaultNow.name });
+        }
         if (!(pl && pl.kind === 'submission')) {
           fields.status = fd.get('status');
           fields.publishedWhere = String(fd.get('publishedWhere') || '');
@@ -1387,6 +1559,7 @@
         commit('Saved a poem');
       },
       (form) => {
+        noteField(form, p);
         const sel = $('[name=status]', form);
         if (!sel) return;
         sel.value = p.status;
@@ -1396,6 +1569,40 @@
         $('[name=title]', form).focus();
       }
     );
+  }
+
+  // The note field on the poem form: finds the note by title, counts its lines, offers the count.
+  async function noteField(form, p) {
+    const input = $('[name=obsidian]', form), infoEl = $('#noteInfo', form), lines = $('[name=lines]', form), title = $('[name=title]', form);
+    if (!input || !vaultNow.vault) return;
+    let found;
+    try { found = await listNotes(); } catch (e) { infoEl.textContent = e.message; return; }
+    const inFolder = L.matchNotes(data, found.notes, data.settings.obsidian.folder).notes;
+    $('#poemNotes', form).innerHTML = inFolder.slice(0, 2000).map((n) => '<option value="' + esc(n.path) + '">').join('');
+    const offer = (html, act) => { infoEl.innerHTML = html; const b = $('button', infoEl); if (b) b.addEventListener('click', act); };
+    const look = async () => {
+      const path = input.value.trim();
+      infoEl.textContent = '';
+      if (!path) {
+        const hit = L.matchNotes({ poems: [L.normalizePoem({ title: title.value })] }, found.notes, data.settings.obsidian.folder).rows[0];
+        if (title.value.trim() && hit.path) offer('Found ' + esc(hit.path) + '. <button type="button" class="link">Link it</button>', () => { input.value = hit.path; look(); });
+        return;
+      }
+      if (!found.notes.some((n) => n.path === path)) { infoEl.textContent = 'No note at that place. It may have moved.'; return; }
+      infoEl.textContent = 'Reading…';
+      try {
+        const c = (await countNotes([{ path, title: title.value || p.title }])).get(path);
+        if (input.value.trim() !== path) return;
+        if (c.error) infoEl.textContent = c.error;
+        else if (!c.lines) infoEl.textContent = 'Pen Pal found no lines of a poem in that note.';
+        else if (!lines.value) { lines.value = c.lines; infoEl.textContent = 'Counted ' + plural(c.lines, 'line') + '.'; }
+        else if (Number(lines.value) === c.lines) infoEl.textContent = 'The note has ' + plural(c.lines, 'line') + ', the same as here.';
+        else offer('The note has ' + plural(c.lines, 'line') + ' now. <button type="button" class="link">Use ' + c.lines + '</button>', () => { lines.value = c.lines; infoEl.textContent = 'Changed to ' + c.lines + '.'; });
+      } catch (e) { infoEl.textContent = e.message; }
+    };
+    input.addEventListener('change', look);
+    title.addEventListener('change', look);
+    look();
   }
 
   function bulkPoemsDialog() {
@@ -1594,24 +1801,27 @@
   // The right side of the send dialog: what this journal asks for, and the letter ready to copy.
   function sendHelper(el) {
     const ticked = new Set();
-    let jid = null, ids = [], sim = null, why = false, date = '', own = ''; // own: a letter you changed by hand
+    let jid = null, ids = [], sim = null, why = false, again = null, date = '', own = ''; // own: a letter you changed by hand
     const draw = () => {
       const j = L.journalById(data, jid);
       if (!j) { el.innerHTML = '<section class="card note" style="margin:0"><h3>Pick a journal</h3><p style="margin:0;font-size:14px">Its format checklist and your cover letter show up here.</p></section>'; return; }
       const entry = L.dirEntryFor(dir, j);
       const c = L.sendChecklist(data, j, entry, ids, date || today());
-      const letter = L.buildLetter(data, j, c.rules, ids, Object.assign({ why }, sim === null ? {} : { simultaneous: sim }));
+      const letter = L.buildLetter(data, j, c.rules, ids, Object.assign({ why }, sim === null ? {} : { simultaneous: sim }, again === null ? {} : { again }));
       const url = safeUrl(j.url);
       const item = (i) => '<label class="check todo ' + i.level + '"><input type="checkbox" data-tick="' + i.id + '"' + (ticked.has(i.id) ? ' checked' : '') + '><span>' + esc(i.text) + '</span></label>';
       const asked = c.items.filter((i) => i.level !== 'usual'), usual = c.items.filter((i) => i.level === 'usual');
+      const noted = ids.map((x) => L.poemById(data, x)).filter((x) => x && L.noteLink(data, x));
       el.innerHTML = '<section class="card"><div class="cardhead"><h3 style="margin:0">Before you send</h3><span class="grow"></span>' + (url ? '<a class="btn small quiet" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div>' +
         asked.map(item).join('') +
-        (usual.length ? '<p class="sub" style="margin:10px 0 6px">' + (c.known ? 'They do not mention these, so here is the usual practice:' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.') + '</p>' + usual.map(item).join('') : '') + '</section>' +
+        (usual.length ? '<p class="sub" style="margin:10px 0 6px">' + (c.known ? 'They do not mention these, so here is the usual practice:' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.') + '</p>' + usual.map(item).join('') : '') +
+        (noted.length ? '<p class="sub" style="margin:10px 0 0">Open in Obsidian: ' + noted.map((x) => '<button type="button" class="link" data-act="open-note" data-id="' + esc(x.id) + '">' + esc(x.title) + '</button>').join(', ') + '</p>' : '') + '</section>' +
         '<section class="card" style="margin:0"><div class="cardhead"><h3 style="margin:0">Cover letter</h3><span class="grow"></span>' + (own ? '<button type="button" class="small quiet" data-h="redo">Start over</button>' : '') + '</div>' +
         (letter.missing.length ? '<p class="hint" style="margin-top:0">Add ' + esc(letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1')) + ' once in <button type="button" class="link" data-h="kit">Submission kit</button> and this fills itself in.</p>' : '') +
         '<label class="check"><input type="checkbox" data-h-sim' + (letter.simultaneous ? ' checked' : '') + '> Say it is a simultaneous submission</label>' +
         (j.simSubs === 'no' ? '<p class="hint" style="margin-top:-4px">They do not take simultaneous submissions.</p>' : '') +
-        (j.why ? '<label class="check"><input type="checkbox" data-h-why' + (why ? ' checked' : '') + '> Add why this journal: <span class="sub">' + esc(j.why) + '</span></label>' : '') +
+        (letter.againText ? '<label class="check"><input type="checkbox" data-h-again' + (letter.again ? ' checked' : '') + '><span>Mention their last reply: <span class="sub">' + esc(letter.againText) + '</span></span></label>' : '') +
+        (j.why ? '<label class="check"><input type="checkbox" data-h-why' + (why ? ' checked' : '') + '><span>Add why this journal: <span class="sub">' + esc(j.why) + '</span></span></label>' : '') +
         '<textarea class="letter" rows="11" aria-label="Cover letter">' + esc(own || letter.body) + '</textarea>' +
         '<div class="btnrow"><button type="button" class="small primary" data-h="letter">Copy letter</button>' + (letter.bio.text ? '<button type="button" class="small" data-h="bio">Copy bio only</button>' : '') +
         '<button type="button" class="small" data-h="titles">Copy titles</button>' + (letter.subject ? '<button type="button" class="small" data-h="subject">Copy subject line</button>' : '') + '</div>' +
@@ -1621,6 +1831,7 @@
     el.addEventListener('change', (ev) => {
       if (ev.target.dataset.tick) { ev.stopPropagation(); if (ev.target.checked) ticked.add(ev.target.dataset.tick); else ticked.delete(ev.target.dataset.tick); }
       else if (ev.target.hasAttribute('data-h-sim')) { ev.stopPropagation(); sim = ev.target.checked; own = ''; draw(); }
+      else if (ev.target.hasAttribute('data-h-again')) { ev.stopPropagation(); again = ev.target.checked; own = ''; draw(); }
       else if (ev.target.hasAttribute('data-h-why')) { ev.stopPropagation(); why = ev.target.checked; own = ''; draw(); }
       else if (ev.target.classList.contains('letter')) ev.stopPropagation();
     });
@@ -1639,7 +1850,7 @@
     return { update(j, p, d) {
       if (j === jid && p.join() === ids.join() && d === date && el.innerHTML) return;
       date = d;
-      if (j !== jid) { ticked.clear(); own = ''; sim = null; why = false; } else if (p.join() !== ids.join()) own = '';
+      if (j !== jid) { ticked.clear(); own = ''; sim = null; why = false; again = null; } else if (p.join() !== ids.join()) own = '';
       jid = j; ids = p; draw();
     } };
   }
@@ -1764,6 +1975,8 @@
     );
   }
 
+  const warm = (kind) => kind === 'personal' || kind === 'invited';
+  const canBell = (j) => L.bellHelps(j, today());
   function statusDialog(id, preset) {
     const s = data.submissions.find((x) => x.id === id);
     if (!s) return;
@@ -1774,10 +1987,27 @@
       '<label>Status<select name="status">' + L.SUB_STATUSES.map((k) => '<option value="' + k + '">' + SUB_LABEL[k] + '</option>').join('') + '</select></label>' +
       '<fieldset id="accFields"><legend>Which poems were accepted?</legend>' +
       active.map((pid) => '<label class="check"><input type="checkbox" name="acc" value="' + esc(pid) + '"' + (!accepted.length || accepted.includes(pid) ? ' checked' : '') + '> ' + esc((L.poemById(data, pid) || { title: '(deleted)' }).title) + '</label>').join('') + '</fieldset>' +
-      '<label id="dateField">Date they replied<input type="date" name="date" value="' + esc(s.responseDate || today()) + '"></label>' + actionsHtml({}),
+      '<label id="dateField">Date they replied<input type="date" name="date" value="' + esc(s.responseDate || today()) + '"></label>' +
+      '<div id="kindFields"><div class="sub" id="kindLabel" style="margin:0 0 6px;font-weight:600">What kind of no was it?</div><div class="choice" role="radiogroup" aria-labelledby="kindLabel">' +
+      [['', 'Not sure']].concat(L.REPLY_KINDS).map(([k, label]) => '<label><input type="radio" name="kind" value="' + k + '"' + (s.replyKind === k ? ' checked' : '') + '>' + label + '</label>').join('') + '</div>' +
+      '<p class="hint" id="kindHint"></p>' +
+      '<label class="check" id="kindBell"><input type="checkbox" name="notify" checked> Remind me when they open again</label>' +
+      '<label id="kindSaid">Worth remembering<textarea name="notes" rows="2" maxlength="5000" placeholder="A poem they named, or when to send again">' + esc(s.notes) + '</textarea></label></div>' + actionsHtml({}),
       (fd, action, form) => {
         const status = fd.get('status');
         const date = fd.get('date') || today();
+        if (status === 'rejected') {
+          const kind = String(fd.get('kind') || '');
+          const j = L.journalById(data, s.journalId);
+          const bell = warm(kind) && canBell(j) && !!fd.get('notify');
+          L.setSubmissionStatus(data, id, status, date, kind);
+          if (warm(kind)) s.notes = String(fd.get('notes') || '').trim();
+          if (bell) j.notify = true;
+          commit('Recorded a rejection');
+          if (warm(kind)) toast(bell ? 'Noted. Pen Pal will remind you when ' + j.name + ' opens again.' : 'Noted. Pen Pal will bring them up on your Desk when it is time to send again.');
+          if (bell) { checkReminders(); syncReminders(); }
+          return;
+        }
         if (status === 'accepted') {
           const picked = fd.getAll('acc');
           if (!picked.length) return setErr(form, 'Pick at least one accepted poem.');
@@ -1798,11 +2028,18 @@
       (form) => {
         const sel = $('[name=status]', form);
         sel.value = preset || s.status;
+        const j = L.journalById(data, s.journalId);
         const sync = () => {
+          const kind = ($('[name=kind]:checked', form) || { value: '' }).value;
           $('#accFields', form).hidden = sel.value !== 'accepted';
           $('#dateField', form).hidden = sel.value === 'pending';
+          $('#kindFields', form).hidden = sel.value !== 'rejected';
+          $('#kindBell', form).hidden = !(warm(kind) && canBell(j));
+          $('#kindSaid', form).hidden = !warm(kind);
+          $('#kindHint', form).textContent = !warm(kind) ? 'Most form letters say they hope to see more of your work. Only count it as asked to see more when they name a poem, say it came close, or tell you to send again.'
+            : L.warmPlan(j, kind, today());
         };
-        sel.addEventListener('change', sync);
+        form.addEventListener('change', sync);
         sync();
       }
     );
@@ -1826,7 +2063,7 @@
       if (row.sentDate) events.push({ date: row.sentDate, kind: 'sent', title: 'Sent to ' + jn, note: row.withOthers ? 'With ' + (row.sub.poemIds.length - 1) + ' other poem' + (row.sub.poemIds.length === 2 ? '' : 's') : '' });
       if (row.outcome !== 'pending' && row.responseDate) {
         const verb = { accepted: 'Accepted by ', rejected: 'Declined by ', withdrawn: 'Withdrawn from ', 'not-taken': 'Not taken by ' }[row.outcome];
-        events.push({ date: row.responseDate, kind: row.outcome, title: verb + jn, note: row.days !== null ? row.days + ' days' + (row.outcome === 'not-taken' ? '. They took others from that batch.' : '') : '' });
+        events.push({ date: row.responseDate, kind: row.outcome, title: verb + jn, note: [row.days !== null ? row.days + ' days' : '', row.outcome === 'not-taken' ? 'They took others from that batch' : '', row.outcome === 'rejected' && row.sub.replyKind ? L.replyLabel(row.sub.replyKind) : ''].filter(Boolean).join('. ') });
       } else if (row.outcome === 'pending') {
         events.push({ date: '', kind: 'pending', title: 'Waiting on ' + jn, note: row.days !== null ? row.days + ' days so far' : '' });
       } else if (row.outcome !== 'pending') {
@@ -1876,7 +2113,8 @@
       (h.manuscripts.length ? '<p style="margin:14px 0 0;font-size:14px"><b>In manuscripts:</b> ' + esc(h.manuscripts.map((m) => m.title).join(', ')) + '.</p>' : '') +
       matches +
       '<p class="sub" style="margin-top:14px">Pen Pal keeps the title and your notes. The poem itself stays in your own files.</p></div></div>';
-    openDialog(body + '<div class="actions"><span class="grow"></span><button class="primary" type="button" data-close>Close</button></div>', null, () => $('#dlg').classList.add('wide'));
+    const noteBtn = noteButton(h.poem, 'small');
+    openDialog(body + '<div class="actions">' + noteBtn + '<span class="grow"></span><button class="primary" type="button" data-close>Close</button></div>', null, () => $('#dlg').classList.add('wide'));
   }
 
   function rightsDialog(id) {
@@ -1964,7 +2202,7 @@
   }
 
   // ---------------------------------------------------------------- import past submissions from CSV
-  const SUB_LABEL_IMPORT = { '': 'Ignore this column', journal: 'Journal', poems: 'Poem titles', sentDate: 'Date sent', status: 'Status', responseDate: 'Reply date', fee: 'Fee paid', notes: 'Notes' };
+  const SUB_LABEL_IMPORT = { '': 'Ignore this column', journal: 'Journal', poems: 'Poem titles', sentDate: 'Date sent', status: 'Status', replyKind: 'Kind of reply', responseDate: 'Reply date', fee: 'Fee paid', notes: 'Notes' };
   function subImportDialog(text) {
     const parsed = L.parseCSV(text);
     if (!parsed.headers.length || !parsed.rows.length) { toast('That file has no rows to import.'); return; }
@@ -2282,6 +2520,16 @@
     html += '<section class="card"><h3>How long replies take overall</h3><p class="hint">Number of answered submissions in each range.</p>' +
       (most ? barRows(buckets.map((b) => ({ label: b.label, value: b.count, max: most, text: String(b.count), title: b.label + ': ' + b.count }))) : '<p class="hint">No replies with dates yet.</p>') + '</section>';
 
+    if (st.rejected) {
+      const k = st.replyKinds, noted = k.form + k.personal + k.invited;
+      const top = Math.max(k.form, k.personal, k.invited, 1);
+      const again = L.encouragers(data, today());
+      html += '<section class="card"><h3>What the rejections said</h3><p class="hint">' + (noted ? 'A personal note or an invitation to send again means the poems were in the running.' + (k.unknown ? ' ' + plural(k.unknown, 'rejection') + ' with no kind noted ' + (k.unknown === 1 ? 'is' : 'are') + ' left out.' : '') : 'When you mark something rejected, say whether it was a form letter, a personal note, or an invitation to send more. It adds up here.') + '</p>' +
+        (noted ? barRows(L.REPLY_KINDS.map(([key, label]) => ({ label, value: k[key], max: top, text: String(k[key]), title: label + ': ' + k[key] }))) : '') +
+        (again.length ? '<h4 style="margin:16px 0 4px">Worth sending to again</h4><table class="mini"><tbody>' + again.map((x) => '<tr><td><b>' + esc(x.journal.name) + '</b></td><td>' + esc(L.warmText(x).replace(/^./, (c) => c.toUpperCase())) + '</td><td>' +
+          (x.waiting ? 'Something is waiting there' : x.unknown ? 'Dates not known' : x.open ? 'Open' + (x.closes ? ' until ' + fmtDate(x.closes) : ' all year') : x.opens ? 'Opens ' + fmtDate(x.opens) : '') + '</td></tr>').join('') + '</tbody></table>' : '') + '</section>';
+    }
+
     if (data.entries.length) {
       const n = (k) => data.entries.filter((e) => e.status === k).length;
       html += '<section class="card"><h3>Manuscript entries</h3><p>' + data.entries.length + ' logged: ' + n('planned') + ' not sent yet, ' + (n('pending') + n('finalist')) + ' waiting, ' + n('accepted') + ' accepted, ' + n('rejected') + ' rejected, ' + n('withdrawn') + ' withdrawn.</p>' +
@@ -2295,6 +2543,12 @@
     'bulk-poems': () => bulkPoemsDialog(),
     'add-poem': () => poemDialog(),
     'edit-poem': (d) => poemDialog(d.id),
+    'open-note': (d) => { const p = L.poemById(data, d.id); if (p) openNote(p); },
+    'obsidian': async () => { await loadVault(); if (vaultNow.vault && !vaultNow.error) notesDialog(); else vaultDialog(); },
+    'obsidian-vault': async () => { await loadVault(); vaultDialog(); },
+    'obsidian-off': async () => {
+      try { vaultNow = await putJSON('/api/obsidian', { vault: '' }); render(); toast('Disconnected on this PC. Your links and line counts stay.'); } catch (e) { toast(e.message); }
+    },
     'group-new': () => groupEditDialog(''),
     'group-edit': (d) => groupEditDialog(d.id),
     'group-open': (d) => groupDialog(d.id),
@@ -2492,6 +2746,7 @@
     'go-export': () => { tab = 'export'; render(); $('#view').focus(); },
     'copy-query': (d) => copyText(queryText(d.id)),
     'queried': (d) => { L.markQueried(data, d.id, today()); commit('Marked a follow-up sent'); toast('Noted. Pen Pal will remind you again in 60 days.'); },
+    'snooze-warm': (d) => { L.snoozeEncouragement(data, d.id, today(), 60); commit('Put off sending again'); toast('OK. Pen Pal will bring it up again in 60 days.'); },
     'snooze-query': (d) => { L.snoozeQuery(data, d.id, today(), 30); commit('Snoozed a follow-up'); toast('Snoozed for 30 days'); },
     'budget-month': (d) => { ui.budgetMonth = d.month; render(); },
     'budget-save': () => {
@@ -2656,6 +2911,7 @@
       lastSnap = L.snapshot(data);
       await loadDir();
       try { const i = await fetch('/api/info'); if (i.ok) info = await i.json(); } catch (e) { /* optional */ }
+      await loadVault();
       setStatus(savedLabel());
       render();
       setupTitleBar();

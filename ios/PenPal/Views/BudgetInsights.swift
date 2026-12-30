@@ -215,6 +215,19 @@ struct InsightsView: View {
                         chart("How long each journal takes to answer", "Median days from sending to an answer. With only a few answers, a rough guide.", i.timed, empty: "No answers with both dates yet.")
                         chart("Acceptance by journal", "Accepted, out of the submissions that got a yes or a no.", i.answered, empty: "Nothing answered yet.")
                         chart("How long answers take overall", "Answered submissions in each range.", i.buckets, empty: "No answers with dates yet.")
+                        chart("What the rejections said", i.kindsHint, i.kinds, empty: "None noted yet.")
+                        if !i.again.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Worth sending to again").font(F.sans(15, .semibold))
+                                ForEach(i.again) { a in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(a.name).font(F.sans(14, .semibold))
+                                        Text(a.line).font(F.sans(13)).foregroundStyle(P.muted)
+                                    }
+                                }
+                            }
+                            .card()
+                        }
                     }
                 }
                 .padding(16)

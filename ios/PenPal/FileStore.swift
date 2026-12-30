@@ -138,19 +138,24 @@ enum Local {
     }
 }
 
-/// Remembers the folder you picked across launches. On iOS a plain bookmark keeps the access the
+/// Remembers a folder you picked across launches. On iOS a plain bookmark keeps the access the
 /// folder picker gave; no iCloud entitlement is needed, so this works for sideloaded apps.
-enum FolderAccess {
-    private static let key = "dataFolderBookmark"
+struct FolderAccess {
+    let key: String
+    /// Set by the build's screenshots and tests instead of picking.
+    let env: String
 
-    static func remember(_ url: URL) throws {
+    static let data = FolderAccess(key: "dataFolderBookmark", env: "PENPAL_FOLDER")
+    static let vault = FolderAccess(key: "vaultFolderBookmark", env: "PENPAL_VAULT")
+
+    func remember(_ url: URL) throws {
         _ = url.startAccessingSecurityScopedResource()  // kept open while the app runs
         let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(data, forKey: key)
     }
 
-    static func restore() -> URL? {
-        if let demo = ProcessInfo.processInfo.environment["PENPAL_FOLDER"], !demo.isEmpty {
+    func restore() -> URL? {
+        if let demo = ProcessInfo.processInfo.environment[env], !demo.isEmpty {
             return URL(fileURLWithPath: demo, isDirectory: true)
         }
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
@@ -163,5 +168,49 @@ enum FolderAccess {
         return url
     }
 
-    static func forget() { UserDefaults.standard.removeObject(forKey: key) }
+    func forget() { UserDefaults.standard.removeObject(forKey: key) }
+}
+
+/// The Obsidian vault your poems live in. Pen Pal lists the notes by name and opens one only to count its
+/// lines (countLines in logic.js). It never writes here, and none of a poem's text is saved anywhere.
+struct VaultFolder: Equatable, Sendable {
+    let url: URL
+    var name: String { url.lastPathComponent }
+
+    /// Obsidian keeps its own settings in the vault, which is how to tell the vault from any other folder.
+    var looksRight: Bool { FileManager.default.fileExists(atPath: url.appendingPathComponent(".obsidian").path) }
+
+    /// Vaults directly inside, for when the folder that holds them was picked.
+    var vaultsInside: [String] {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: url.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") && fm.fileExists(atPath: url.appendingPathComponent($0).appendingPathComponent(".obsidian").path) }.sorted()
+    }
+
+    /// Every note's place in the vault, like "Poems/Salt.md". One that is only in iCloud shows up too.
+    func notes(limit: Int = 20_000) -> [String] {
+        guard let walk = FileManager.default.enumerator(atPath: url.path) else { return [] }
+        var out: [String] = []
+        while let path = walk.nextObject() as? String {
+            var parts = path.components(separatedBy: "/")
+            var name = parts.removeLast()
+            if name.hasPrefix(".") {
+                guard name.hasSuffix(".md.icloud") else { walk.skipDescendants(); continue }  // .obsidian, .trash
+                name = String(name.dropFirst().dropLast(7))
+            }
+            guard name.lowercased().hasSuffix(".md") else { continue }
+            out.append((parts + [name]).joined(separator: "/"))
+            if out.count >= limit { break }
+        }
+        return out.sorted()
+    }
+
+    /// A note's text, downloading it from iCloud first if need be. Only for counting.
+    func text(of path: String) throws -> String {
+        let parts = path.components(separatedBy: "/")
+        guard path.lowercased().hasSuffix(".md"), !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") }) else { throw StoreError(message: "That is not a note in your vault.") }
+        guard let data = try DataFolder(url: url).read(url.appendingPathComponent(path)) else { throw StoreError(message: "The note is not there, or is still downloading.") }
+        guard data.count < 1_048_576 else { throw StoreError(message: "That note is too long to be a poem.") }
+        return String(decoding: data, as: UTF8.self)
+    }
 }

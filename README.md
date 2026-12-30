@@ -42,7 +42,7 @@ Or put `PenPal.exe` and its `_internal` folder inside the old folder, next to it
 
 ## Finding journals
 
-**Find journals** has a directory of 236 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
+**Find journals** has a directory of 242 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse, faith, grief and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
 
 The directory updates itself: Pen Pal checks GitHub for a newer list once a day, or when you press **Check for new journals**. Your own journals are never changed without asking; when the directory has newer details for one, Find journals shows yours and theirs side by side.
 
@@ -54,7 +54,17 @@ For anything not in the directory, **Add from a link** reads a journal's guideli
 2. **Find journals** or **My journals:** add places you plan to send to.
 3. **Log a submission:** pick the journal and the poems. The form warns you about a closed reading period, too many poems, a journal that bans simultaneous submissions, or a fee that would go over your budget. Warnings never block you.
    The right side of the form is the journal's checklist and your cover letter, ready to copy. Sent to a few places in one night? Use **Log several**.
-4. When you hear back, click **Accepted** or **Rejected**. If a poem is accepted, Pen Pal opens a note for every other journal still holding it, with a box to tick once you've sent it. The Desk keeps the list until you do. Then open the poem's **History** and add the rights from the acceptance email.
+4. When you hear back, click **Accepted** or **Rejected**. For a rejection, say what kind it was (see below). If a poem is accepted, Pen Pal opens a note for every other journal still holding it, with a box to tick once you've sent it. The Desk keeps the list until you do. Then open the poem's **History** and add the rights from the acceptance email.
+
+## What kind of no
+
+A rejection can be a **form letter**, a **personal note**, or **asked to see more**. Most form letters say they hope to see more of your work, so only pick the last one when they name a poem, say it came close, or tell you to send again. Add a line about what they said. When that journal is reading again, the Desk lists it under **Send again**: after a month for an invitation, three months for a personal note, or their next reading period when Pen Pal knows it. **Not now** puts it off for 60 days. Plan the month favors these journals, and the send screen can add a line to your letter that mentions their last reply.
+
+## Poems in Obsidian
+
+If you keep your poems in Obsidian, go to **Settings**, **Obsidian** and choose your vault. **Match my poems** pairs each poem with the note that has its title, counts its lines, and lists notes in your poems folder that aren't in Pen Pal yet so you can add their titles. After that a poem has an **Open in Obsidian** link, on the poem and while you're sending it.
+
+Pen Pal opens a note only to count its lines. The text is counted and dropped: it isn't saved in your data, in backups or in the log. Nothing in the vault is ever changed. Which note belongs to which poem syncs with your data; each device is told once where its copy of the vault is.
 
 ## Submission kit
 
@@ -108,7 +118,7 @@ The iPhone app uses the same file as your PCs, through iCloud Drive. Set up the 
 3. In LiveContainer, long-press Pen Pal, open Settings, and turn on **Fix File Picker & Local Notification**. Leave the legacy file picker fix off: it copies files instead of opening them.
 4. Open Pen Pal, choose the Pen Pal folder in iCloud Drive, and allow notifications.
 
-It has the Desk, your journals with their reminder bells, the journal directory, poems, and what you've sent, with the same rules as the Windows app (it runs the same `logic.js`). It also has the submission kit, the monthly plan, logging several at once, the fee budget and insights. Manuscripts, import and export are on the Windows app only. Widgets would need a paid Apple developer account.
+It has the Desk, your journals with their reminder bells, the journal directory, poems, and what you've sent, with the same rules as the Windows app (it runs the same `logic.js`). It also has the submission kit, the monthly plan, logging several at once, the fee budget, insights and the Obsidian links. For those, choose your vault under Settings, Poems in Obsidian: in Files it's in iCloud Drive, in the Obsidian folder. Manuscripts, import and export are on the Windows app only. Widgets would need a paid Apple developer account.
 
 ## Settings
 

@@ -159,6 +159,11 @@
       needs.push({ id: 'r-' + x.poem.id, kind: 'reprint', label: 'Reprint', subId: '', poemId: x.poem.id,
         text: '"' + x.poem.title + '" comes out of its exclusive period on ' + fmt(x.date, today) + '. After that you can offer it as a reprint.' });
     }
+    for (const x of L.encouragers(DOC, today).filter((y) => y.due)) {
+      needs.push({ id: 'a-' + x.sub.id, kind: 'again', label: 'Send again', subId: x.sub.id, poemId: '', journalId: x.journal.id,
+        text: x.journal.name + ' ' + L.warmText(x) + '. ' + (x.unknown ? 'Pen Pal does not know when they read next, so look at their page.' : x.closes ? 'They are open until ' + fmt(x.closes, today) + '.' : 'They read all year.') +
+          (x.sub.notes ? ' You noted: ' + x.sub.notes : '') });
+    }
     const card = (j, st, detail) => ({ id: j.id, name: j.name, detail, chip: st.chip, tone: st.tone, notify: j.notify });
     const closing = [], open = [], opening = [];
     for (const o of L.openNow(DOC, today)) {
@@ -197,6 +202,9 @@
   };
 
   // ---------- journals ----------
+  // An encouraging no you have not followed up on: "Asked to see more".
+  const warmNow = (id) => { const w = L.encouragement(DOC, id); return w && !w.used ? w : null; };
+  const warmChip = (id) => { const w = warmNow(id); return w ? L.replyLabel(w.kind) : ''; };
   PP.journals = (today, filter, q) => {
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     const rank = { open: 0, soon: 1, always: 2, closed: 3, unknown: 4 };
@@ -210,7 +218,7 @@
         return true;
       })
       .sort((a, b) => rank[a.st.kind] - rank[b.st.kind] || (a.st.daysLeft ?? a.st.daysUntil ?? 0) - (b.st.daysLeft ?? b.st.daysUntil ?? 0) || a.j.name.localeCompare(b.j.name))
-      .map(({ j, st }) => ({ id: j.id, name: j.name, line: st.line, chip: st.chip, tone: st.tone, pays: j.pays === 'yes', notify: j.notify, always: j.alwaysOpen }));
+      .map(({ j, st }) => ({ id: j.id, name: j.name, line: st.line, chip: st.chip, tone: st.tone, pays: j.pays === 'yes', notify: j.notify, always: j.alwaysOpen, warm: warmChip(j.id) }));
     return out({ items, count: DOC.journals.length });
   };
   const YNW = { yes: 'Yes', no: 'No', unknown: 'Not noted' };
@@ -251,14 +259,15 @@
     ];
     const rem = j.notify ? reminderDates(j.id, today) : [];
     const subs = DOC.submissions.filter((s) => s.journalId === j.id).sort((a, b) => (b.sentDate || '').localeCompare(a.sentDate || ''))
-      .map((s) => ({ id: s.id, titles: titlesOf(s.poemIds), line: (s.sentDate ? 'Sent ' + fmt(s.sentDate, today) : 'Sent') + ', ' + STATUS_WORD[s.status].toLowerCase() }));
+      .map((s) => ({ id: s.id, titles: titlesOf(s.poemIds), line: (s.sentDate ? 'Sent ' + fmt(s.sentDate, today) : 'Sent') + ', ' + STATUS_WORD[s.status].toLowerCase() + (s.replyKind ? '. ' + L.replyLabel(s.replyKind) : '') }));
+    const w = warmNow(j.id);
     const form = { id: j.id, name: j.name, url: j.url, opens: j.opens, closes: j.closes, yearly: j.repeat === 'yearly', always: j.alwaysOpen, notify: j.notify,
       replyDays: j.replyDays ? String(j.replyDays) : '', pays: j.pays, reprints: j.reprints, fee: j.fee === null ? '' : String(j.fee),
       maxPoems: j.maxPoems ? String(j.maxPoems) : '', minPoems: j.minPoems ? String(j.minPoems) : '', editor: j.editor, why: j.why, simSubs: j.simSubs, notes: j.notes, extra: L.windowsText(j.extraWindows), rules: rulesForm(j.rules) };
     const entry = L.dirEntryFor(DIR, j);
     return out({ id: j.id, name: j.name, url: j.url, notes: j.notes, notify: j.notify, always: j.alwaysOpen, line: st.line, chip: st.chip || st.line, tone: st.tone,
       hasDates: bars.length > 0, bars, todayPos: pos(today), periodsTitle: title, periodsText,
-      facts, rules: ruleRows(L.rulesFor(j, entry)), dirRules: L.rulesInWords(entry && entry.rules).map((x) => x[1]).join('; '), remindText: rem.length ? rem.slice(0, 3).join(' and ') + ', 9 AM' : '', subs, form, open: st.open });
+      facts, rules: ruleRows(L.rulesFor(j, entry)), dirRules: L.rulesInWords(entry && entry.rules).map((x) => x[1]).join('; '), warm: w ? L.warmText(w).replace(/^./, (c) => c.toUpperCase()) + '.' : '', remindText: rem.length ? rem.slice(0, 3).join(' and ') + ', 9 AM' : '', subs, form, open: st.open });
   };
   // Format rules as the form's text fields, and as label and value rows to read.
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
@@ -426,15 +435,15 @@
     if (!p) return out(null);
     const history = DOC.submissions.filter((s) => s.poemIds.includes(id)).sort((a, b) => (b.sentDate || '').localeCompare(a.sentDate || ''))
       .map((s) => ({ id: s.id, journal: jname(s.journalId),
-        line: (s.sentDate ? fmt(s.sentDate, today) : 'Undated') + ', ' + (s.withdrawnPoemIds.includes(id) ? 'withdrawn' : L.acceptedPoemIdsOf(s).includes(id) ? 'accepted' : STATUS_WORD[s.status].toLowerCase()) }));
-    return out(Object.assign({ id: p.id, title: p.title, status: p.status, notes: p.notes, lines: p.lines ? String(p.lines) : '', pages: p.pages ? String(p.pages) : '', seasons: p.seasons, history }, poemLine(p, today)));
+        line: (s.sentDate ? fmt(s.sentDate, today) : 'Undated') + ', ' + (s.withdrawnPoemIds.includes(id) ? 'withdrawn' : L.acceptedPoemIdsOf(s).includes(id) ? 'accepted' : STATUS_WORD[s.status].toLowerCase()) + (s.replyKind ? '. ' + L.replyLabel(s.replyKind) : '') }));
+    return out(Object.assign({ id: p.id, title: p.title, status: p.status, notes: p.notes, lines: p.lines ? String(p.lines) : '', pages: p.pages ? String(p.pages) : '', seasons: p.seasons, obsidian: p.obsidian, noteLink: L.noteLink(DOC, p), history }, poemLine(p, today)));
   };
   PP.savePoem = (json) => {
     const f = JSON.parse(json);
     const title = String(f.title || '').trim();
     if (!title) return out({ id: '', error: 'Give the poem a title.' });
     const existing = f.id ? L.poemById(DOC, f.id) : null;
-    if (existing) { Object.assign(existing, L.normalizePoem(Object.assign({}, existing, { title, status: f.status, notes: f.notes }, f.seasons ? { lines: f.lines, pages: f.pages, seasons: f.seasons } : {}))); return out({ id: existing.id, error: '' }); }
+    if (existing) { Object.assign(existing, L.normalizePoem(Object.assign({}, existing, { title, status: f.status, notes: f.notes }, f.seasons ? { lines: f.lines, pages: f.pages, seasons: f.seasons } : {}, f.obsidian !== undefined ? { obsidian: f.obsidian } : {}))); return out({ id: existing.id, error: '' }); }
     if (DOC.poems.some((p) => p.title.toLowerCase() === title.toLowerCase())) return out({ id: '', error: 'You already have a poem called "' + title + '".' });
     const p = L.normalizePoem({ id: L.uid(), title, status: f.status, notes: f.notes });
     DOC.poems.push(p);
@@ -453,6 +462,37 @@
     return n;
   };
   PP.removePoem = (id) => out(L.removePoem(DOC, id));
+
+  // ---------- poems kept in Obsidian ----------
+  // Swift lists the notes and reads one at a time to be counted here. The text is not kept anywhere.
+  PP.vault = () => {
+    const v = L.normalizeVault(DOC.settings.obsidian);
+    return out({ vault: v.vault, folder: v.folder, linked: DOC.poems.filter((p) => p.obsidian).length, total: DOC.poems.length });
+  };
+  PP.noteModel = (pathsJSON, folder) => {
+    const notes = JSON.parse(pathsJSON).map((path) => ({ path }));
+    const counts = new Map();
+    for (const n of notes) for (let up = n.path.split('/').slice(0, -1); up.length; up = up.slice(0, -1)) counts.set(up.join('/'), (counts.get(up.join('/')) || 0) + 1);
+    const folders = Array.from(counts).map(([path, count]) => ({ path, count })).sort((a, b) => a.path.localeCompare(b.path));
+    const f = folder === null || folder === undefined ? L.guessNoteFolder(folders, L.normalizeVault(DOC.settings.obsidian).folder) : folder;
+    const m = L.matchNotes(DOC, notes, f);
+    return out({ folder: f, folders, total: notes.length,
+      rows: m.rows.map((r) => ({ id: r.poem.id, title: r.poem.title, path: r.path, had: r.poem.lines || 0,
+        note: r.missing ? (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') : r.choices.length ? r.choices.length + ' notes have this title. Pick one.' : '' })),
+      loose: f ? m.loose.map((n) => ({ path: n.path, title: n.title })) : [], notes: m.notes.map((n) => ({ path: n.path, title: n.title })) });
+  };
+  PP.countNote = (text, title) => L.countLines(text, title).lines;
+  // One poem's note, found by title: '' when there is none or more than one.
+  PP.findNote = (pathsJSON, title) => {
+    const m = L.matchNotes({ poems: [L.normalizePoem({ title })] }, JSON.parse(pathsJSON).map((path) => ({ path })), L.normalizeVault(DOC.settings.obsidian).folder);
+    return m.rows[0].path;
+  };
+  PP.applyNotes = (json) => {
+    const f = JSON.parse(json);
+    const r = L.applyNotes(DOC, f.links, f.add);
+    L.saveVault(DOC, { vault: f.vault, folder: f.folder });
+    return [r.linked ? r.linked + ' linked' : '', r.counted ? plural(r.counted, 'line count') + ' updated' : '', r.added ? plural(r.added, 'poem') + ' added' : ''].filter(Boolean).join(', ');
+  };
 
   // ---------- groups: a few poems sent out together ----------
   PP.groups = (today) => out(DOC.groups.map((g) => {
@@ -522,10 +562,11 @@
     const j = L.journalById(DOC, d.journalId);
     if (!j) return out(null);
     const c = L.sendChecklist(DOC, j, L.dirEntryFor(DIR, j), d.poemIds || [], d.date);
-    const letter = L.buildLetter(DOC, j, c.rules, d.poemIds || [], Object.assign({ why: !!d.why }, typeof d.simultaneous === 'boolean' ? { simultaneous: d.simultaneous } : {}));
+    const letter = L.buildLetter(DOC, j, c.rules, d.poemIds || [], Object.assign({ why: !!d.why }, typeof d.simultaneous === 'boolean' ? { simultaneous: d.simultaneous } : {}, typeof d.again === 'boolean' ? { again: d.again } : {}));
+    const noted = (d.poemIds || []).map((id) => L.poemById(DOC, id)).filter((p) => p && L.noteLink(DOC, p));
     return out({ asked: c.items.filter((i) => i.level !== 'usual'), usual: c.items.filter((i) => i.level === 'usual'),
       usualLine: c.known ? 'They do not mention these, so this is the usual practice.' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.',
-      letter: letter.body, bio: letter.bio.text, subject: letter.subject, titles: letter.titleField, simultaneous: letter.simultaneous, noSim: j.simSubs === 'no', whyText: j.why,
+      letter: letter.body, bio: letter.bio.text, subject: letter.subject, titles: letter.titleField, simultaneous: letter.simultaneous, noSim: j.simSubs === 'no', whyText: j.why, again: letter.again, againText: letter.againText, noteLinks: noted.map((p) => ({ id: p.id, title: p.title, link: L.noteLink(DOC, p) })),
       missing: letter.missing.length ? 'Add ' + letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' in Settings, Submission kit, and this fills itself in.' : '' });
   };
 
@@ -615,7 +656,7 @@
   // ---------- what's out ----------
   const STATUS_WORD = { pending: 'Waiting', accepted: 'Accepted', rejected: 'Declined', withdrawn: 'Withdrawn' };
   PP.subs = (today) => {
-    const row = (s) => ({ id: s.id, journal: jname(s.journalId), journalId: s.journalId, titles: titlesOf(L.activePoemIds(s)), status: s.status, statusLabel: STATUS_WORD[s.status],
+    const row = (s) => ({ id: s.id, replyKind: s.replyKind, kindLabel: L.replyLabel(s.replyKind), notes: s.notes, canBell: L.bellHelps(L.journalById(DOC, s.journalId), today), journal: jname(s.journalId), journalId: s.journalId, titles: titlesOf(L.activePoemIds(s)), status: s.status, statusLabel: STATUS_WORD[s.status],
       line: s.status === 'pending' ? (s.sentDate ? 'Sent ' + fmt(s.sentDate, today) + ', ' + plural(L.daysBetween(s.sentDate, today), 'day') + ' waiting' : 'Waiting')
         : STATUS_WORD[s.status] + (s.responseDate ? ' ' + fmt(s.responseDate, today) : ''),
       poems: s.poemIds.map((id) => ({ id, title: (L.poemById(DOC, id) || { title: '(deleted poem)' }).title, withdrawn: s.withdrawnPoemIds.includes(id) })) });
@@ -629,6 +670,26 @@
     for (const a of alerts) for (const s of a.submissions) lines.push('"' + a.poem.title + '" is still out at ' + (s.journal ? s.journal.name : 'a deleted journal') + '. Withdraw it there.');
     return out(lines);
   };
+  // Declined, and what kind of no it was. For an encouraging one: what is worth remembering, and the bell.
+  PP.setReply = (json, today) => {
+    const f = JSON.parse(json);
+    const s = DOC.submissions.find((x) => x.id === f.id);
+    if (!s) return false;
+    const date = s.status === 'rejected' && s.responseDate ? s.responseDate : today;
+    L.setSubmissionStatus(DOC, s.id, 'rejected', date, f.kind);
+    if (['personal', 'invited'].includes(f.kind)) {
+      if (f.notes !== undefined) s.notes = String(f.notes).trim();
+      const j = L.journalById(DOC, s.journalId);
+      if (f.remind && L.bellHelps(j, today)) j.notify = true;
+    }
+    return true;
+  };
+  PP.replyKinds = (subId, today) => {
+    const s = DOC.submissions.find((x) => x.id === subId);
+    const j = s && L.journalById(DOC, s.journalId);
+    return out(L.REPLY_KINDS.map(([key, label]) => ({ key, label, warm: key !== 'form', plan: key === 'form' ? '' : L.warmPlan(j, key, today) })));
+  };
+  PP.snoozeWarm = (subId, today) => { L.snoozeEncouragement(DOC, subId, today, 60); return true; };
   PP.withdraw = (subId, poemId, today) => { L.withdrawPoem(DOC, subId, poemId, today); return true; };
   PP.markQueried = (id, today) => { L.markQueried(DOC, id, today); return true; };
   PP.snooze = (id, today) => { L.snoozeQuery(DOC, id, today, 30); return true; };
@@ -689,7 +750,7 @@
   };
 
   // ---------- insights (logic.js's stats) ----------
-  PP.insights = () => {
+  PP.insights = (today) => {
     const st = L.stats(DOC);
     const js = L.journalStats(DOC);
     const buckets = L.responseBuckets(DOC);
@@ -699,7 +760,13 @@
     const tmax = timed.length ? timed[timed.length - 1].medianDays || 1 : 1;
     const answered = js.filter((r) => r.decided > 0).sort((a, b) => b.acceptRate - a.acceptRate || b.decided - a.decided);
     const most = Math.max(0, ...buckets.map((b) => b.count));
+    const k = st.replyKinds, noted = k.form + k.personal + k.invited, kmax = Math.max(1, k.form, k.personal, k.invited);
+    const now = today || L.todayLocal();
     return out({
+      kinds: noted ? L.REPLY_KINDS.map(([key, label]) => ({ label, sub: '', frac: k[key] / kmax, text: String(k[key]) })) : [],
+      kindsHint: noted ? 'A personal note or an invitation to send again means the poems were in the running.' + (k.unknown ? ' ' + plural(k.unknown, 'answer') + ' with no kind noted ' + (k.unknown === 1 ? 'is' : 'are') + ' left out.' : '') : 'When you mark something declined, say whether it was a form letter, a personal note, or an invitation to send more.',
+      again: L.encouragers(DOC, now).map((x) => ({ id: x.journal.id, name: x.journal.name, line: L.warmText(x).replace(/^./, (c) => c.toUpperCase()) + '. ' +
+        (x.waiting ? 'Something is waiting there.' : x.unknown ? 'Dates not known.' : x.open ? 'Open' + (x.closes ? ' until ' + fmt(x.closes, now) : ' all year') + '.' : x.opens ? 'Opens ' + fmt(x.opens, now) + '.' : '') })),
       empty: !decided && !js.length,
       tiles: [
         { value: decided ? st.accepted + ' of ' + decided : '–', label: 'Accepted, of those answered' },

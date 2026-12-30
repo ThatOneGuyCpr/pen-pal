@@ -246,6 +246,21 @@ class Api:
             return ""
         return result if isinstance(result, str) else result[0]
 
+    def open_note(self, uri):
+        """Open a poem's note in Obsidian. Only obsidian://open links: never a file, a page or another program.
+        Returns '' or what went wrong."""
+        if not isinstance(uri, str) or not uri.startswith("obsidian://open?") or any(c in uri for c in "\r\n\0"):
+            return "That is not an Obsidian link."
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(uri)  # noqa: S606
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", uri])  # noqa: S603, S607
+        except OSError as e:
+            LOG.warning("could not open Obsidian: %s", e)
+            return "Obsidian did not open. Is it installed on this PC?"
+        return ""
+
     def open_data_folder(self):
         folder = os.path.dirname(server.DATA_FILE)
         os.makedirs(folder, exist_ok=True)

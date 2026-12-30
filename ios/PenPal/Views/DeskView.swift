@@ -40,7 +40,7 @@ struct DeskView: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(d.needs.enumerated()), id: \.element.id) { i, n in
                                     if i > 0 { Divider().overlay(P.line) }
-                                    NeedRow(need: n) { withdraw = WithdrawTarget(key: $0) }
+                                    NeedRow(need: n, onWithdraw: { withdraw = WithdrawTarget(key: $0) }, onSend: { send = SendTarget(id: $0) })
                                 }
                             }
                             .card(padding: 0)
@@ -179,10 +179,11 @@ struct NeedRow: View {
     @Environment(Store.self) private var store
     let need: Need
     var onWithdraw: (String) -> Void = { _ in }
+    var onSend: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Chip(text: need.label, tone: need.kind == "withdraw" ? "red" : need.kind == "followup" ? "blue" : "gray")
+            Chip(text: need.label, tone: need.kind == "withdraw" ? "red" : need.kind == "followup" || need.kind == "again" ? "blue" : "gray")
             Text(need.text).font(F.sans(14.5)).foregroundStyle(P.ink2)
             HStack(spacing: 8) {
                 switch need.kind {
@@ -192,6 +193,9 @@ struct NeedRow: View {
                 case "followup":
                     Button("I followed up") { store.change("markQueried", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle())
                     Button("Snooze a month") { store.change("snooze", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle(quiet: true))
+                case "again":
+                    Button("Send poems") { onSend(need.journalId ?? "") }.buttonStyle(PrimaryButtonStyle())
+                    Button("Not now") { store.change("snoozeWarm", need.subId, store.today) }.buttonStyle(PrimaryButtonStyle(quiet: true))
                 default:
                     EmptyView()
                 }

@@ -76,6 +76,7 @@
 
 * { box-sizing: border-box; }
 html { color-scheme: light dark; }
+[hidden] { display: none !important; } /* labels and rows set their own display, which would win otherwise */
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 a { color: var(--blue); }

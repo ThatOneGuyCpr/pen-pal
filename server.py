@@ -31,7 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 
 APP_NAME = "Pen Pal"
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.9.0"
 
 
 def frozen():
@@ -189,7 +189,7 @@ def settings_path():
 
 def load_settings():
     """Settings the program needs before the page loads (or outside the data file)."""
-    out = {"backupFolder": "", "titleBar": "custom", "remindClosed": True}
+    out = {"backupFolder": "", "titleBar": "custom", "remindClosed": True, "obsidianVault": ""}
     try:
         with open(settings_path(), "r", encoding="utf-8") as f:
             obj = json.load(f)
@@ -202,6 +202,8 @@ def load_settings():
             out["titleBar"] = obj["titleBar"]
         if isinstance(obj.get("remindClosed"), bool):
             out["remindClosed"] = obj["remindClosed"]
+        if isinstance(obj.get("obsidianVault"), str):
+            out["obsidianVault"] = obj["obsidianVault"]
     return out
 
 
@@ -247,6 +249,43 @@ def mirror_copy():
 def settings_view():
     st = load_settings()
     return {"backupFolder": st["backupFolder"], "titleBar": st["titleBar"], "remindClosed": st["remindClosed"], "mirror": dict(MIRROR)}
+
+
+# ---- the Obsidian vault your poems live in (see vault.py). Names, and line counts on request; never saved ----
+import vault  # noqa: E402
+
+READ_AT_ONCE = 40
+
+
+def obsidian_view():
+    path = load_settings()["obsidianVault"]
+    view = {"vault": path, "name": os.path.basename(path) if path else "", "error": "", "known": vault.known_vaults()}
+    if path and not os.path.isdir(path):
+        view["error"] = "The vault folder is not there right now: %s" % path
+    return view
+
+
+def set_vault(raw):
+    root, inside, err = vault.check(raw)
+    if err:
+        return None, err
+    st = load_settings()
+    st["obsidianVault"] = root
+    save_data(st, settings_path())
+    return dict(obsidian_view(), inside=inside), None
+
+
+def read_notes(paths):
+    root = load_settings()["obsidianVault"]
+    if not root or not os.path.isdir(root):
+        return None, "Choose your Obsidian vault first."
+    if not isinstance(paths, list) or len(paths) > READ_AT_ONCE or not all(isinstance(p, str) for p in paths):
+        return None, "unexpected list of notes"
+    out = {}
+    for p in paths:
+        text, err = vault.read_note(root, p)
+        out[p] = {"error": err} if err else {"text": text}
+    return {"notes": out}, None
 
 
 # ---- updates (see updater.py) ----
@@ -807,6 +846,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(500, {"error": str(e)})
         if self.path.split("?")[0] == "/api/directory":
             return self._send_json(200, directory_view())
+        if route == "/api/obsidian":
+            return self._send_json(200, obsidian_view())
+        if route == "/api/obsidian/notes":
+            root = load_settings()["obsidianVault"]
+            if not root or not os.path.isdir(root):
+                return self._send_json(400, {"error": "Choose your Obsidian vault first."})
+            return self._send_json(200, vault.list_notes(root))
         if self.path.split("?")[0] == "/api/update":
             return self._send_json(200, update_check(force="force=1" in self.path))
         if self.path.split("?")[0] == "/api/update/status":
@@ -818,7 +864,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(403, {"error": "bad host"})
         route = self.path.split("?")[0]
         if route not in ("/api/data", "/api/settings", "/api/update/download", "/api/update/apply", "/api/location", "/api/sync",
-                         "/api/directory/check", "/api/guidelines"):
+                         "/api/directory/check", "/api/guidelines", "/api/obsidian", "/api/obsidian/read"):
             return self._send_json(404, {"error": "not found"})
         # Cross-site pages cannot set this header without a CORS preflight, which we never allow.
         if self.headers.get("X-Pen-Pal") != "1" and self.headers.get("X-Poetry-Tracker") != "1":
@@ -845,6 +891,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(200, directory_check(force=isinstance(obj, dict) and obj.get("force") is True))
         if route == "/api/guidelines":
             res, err = fetch_guidelines(obj.get("url") if isinstance(obj, dict) else "")
+            return self._send_json(400, {"error": err}) if err else self._send_json(200, res)
+        if route in ("/api/obsidian", "/api/obsidian/read"):
+            if not isinstance(obj, dict):
+                return self._send_json(400, {"error": "unexpected shape"})
+            try:
+                if route == "/api/obsidian":
+                    with LOCK:
+                        res, err = set_vault(obj.get("vault"))
+                else:
+                    res, err = read_notes(obj.get("paths"))  # not under the lock: a cloud file can take a while to arrive
+            except Exception as e:  # noqa: BLE001
+                return self._send_json(500, {"error": "Could not do that: %s" % e})
             return self._send_json(400, {"error": err}) if err else self._send_json(200, res)
         if route in ("/api/location", "/api/sync"):
             if not isinstance(obj, dict):

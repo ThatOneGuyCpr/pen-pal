@@ -108,3 +108,57 @@ final class BridgeTests14: XCTestCase {
         XCTAssertNotNil(b.json(PlanModel.self, "planModel", jsonText(ask), today), b.lastError ?? "")
     }
 }
+
+/// 1.5: what kind of no, and notes in Obsidian.
+@MainActor
+final class BridgeTests15: XCTestCase {
+    func testRepliesDecode() throws {
+        let b = Bridge()
+        XCTAssertNotNil(b.json(Meta.self, "load", BridgeTests.doc))
+        let today = "2026-11-24"
+        let kinds = try XCTUnwrap(b.json([ReplyKind].self, "replyKinds", "s1", today), b.lastError ?? "")
+        XCTAssertEqual(kinds.map(\.warm), [false, true, true])
+        XCTAssertTrue(try XCTUnwrap(b.run("setReply", jsonText(ReplyForm(id: "s1", kind: "invited", notes: "Loved Ferry", remind: true)), "2026-08-01")).toBool())
+        let done = try XCTUnwrap(b.json(Subs.self, "subs", today), b.lastError ?? "").done
+        XCTAssertEqual(done.first?.kindLabel, "Asked to see more")
+        let need = try XCTUnwrap(b.json(Desk.self, "desk", today), b.lastError ?? "").needs.first { $0.kind == "again" }
+        XCTAssertEqual(need?.journalId, "pl")
+        XCTAssertFalse(try XCTUnwrap(b.json(JDetail.self, "journal", "pl", today), b.lastError ?? "").warm.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(b.json(Insights.self, "insights", today), b.lastError ?? "").again.count, 1)
+        let help = try XCTUnwrap(b.json(SendHelp.self, "sendHelp", #"{"journalId":"pl","poemIds":["p1"]}"#), b.lastError ?? "")
+        XCTAssertTrue(help.again && help.letter.contains("inviting me"))
+    }
+
+    func testTheVaultIsListedCountedAndLinked() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for (path, text) in ["Poems/Salt.md": "# Salt\n\na secret line\nanother\n", "Poems/Fresh.md": "x\n", "Work/Plan.md": "y", ".obsidian/app.json": "{}", ".trash/Old.md": "z", "Poems/.Cloud.md.icloud": ""] {
+            let f = dir.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: f)
+        }
+        let v = VaultFolder(url: dir)
+        XCTAssertTrue(v.looksRight)
+        XCTAssertEqual(VaultFolder(url: dir.deletingLastPathComponent()).vaultsInside.contains(dir.lastPathComponent), true)
+        let paths = v.notes()
+        XCTAssertEqual(paths, ["Poems/Cloud.md", "Poems/Fresh.md", "Poems/Salt.md", "Work/Plan.md"])
+        XCTAssertThrowsError(try v.text(of: "../x.md"))
+        XCTAssertThrowsError(try v.text(of: "Poems/Gone.md"))
+
+        let b = Bridge()
+        XCTAssertNotNil(b.json(Meta.self, "load", BridgeTests.doc))
+        let m = try XCTUnwrap(b.json(NoteModel.self, "noteModel", jsonText(paths)), b.lastError ?? "")
+        XCTAssertEqual(m.folder, "Poems")
+        XCTAssertEqual(m.rows.first { $0.id == "p1" }?.path, "Poems/Salt.md")
+        XCTAssertEqual(m.loose.map(\.title), ["Cloud", "Fresh"])
+        let n = Int(try XCTUnwrap(b.run("countNote", try v.text(of: "Poems/Salt.md"), "Salt")).toInt32())
+        XCTAssertEqual(n, 2)
+        let form = NotesForm(vault: v.name, folder: "Poems", links: [.init(poemId: "p1", path: "Poems/Salt.md", lines: n)], add: [.init(path: "Poems/Fresh.md", lines: 1, status: "ready")])
+        XCTAssertEqual(b.raw("applyNotes", jsonText(form)), "1 linked, 1 line count updated, 1 poem added")
+        XCTAssertFalse(try XCTUnwrap(b.raw("json")).contains("secret"))
+        let p = try XCTUnwrap(b.json(PoemDetail.self, "poem", "p1", "2026-11-24"), b.lastError ?? "")
+        XCTAssertTrue(p.noteLink.hasPrefix("obsidian://open?vault="))
+        XCTAssertNotNil(URL(string: p.noteLink))
+        XCTAssertEqual(b.json(VaultInfo.self, "vault")?.linked, 2)
+    }
+}

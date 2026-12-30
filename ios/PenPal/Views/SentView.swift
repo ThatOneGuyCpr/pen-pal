@@ -44,6 +44,11 @@ struct SentView: View {
         .sheet(item: $withdraw) { t in WithdrawSheet(target: t) }
         .sheet(item: $editing) { f in SendSheet(journalId: f.journalId, editing: f) }
         .onAppear {
+            if store.demoScreen.hasPrefix("reply:") {
+                let id = String(store.demoScreen.dropFirst(6))
+                store.demoScreen = ""
+                open = ((subs?.done ?? []) + (subs?.pending ?? [])).first { $0.id == id }
+            }
             if store.demoScreen.hasPrefix("editsub:") { editing = store.subForm(String(store.demoScreen.dropFirst(8))); store.demoScreen = "" }
         }
     }
@@ -55,6 +60,7 @@ struct SentView: View {
                     Text(s.journal).font(F.sans(16, .semibold)).foregroundStyle(P.ink)
                     Text(s.titles).font(F.sans(14)).foregroundStyle(P.ink2)
                     Text(s.line).font(F.sans(13)).foregroundStyle(P.muted)
+                    if !s.kindLabel.isEmpty { Text(s.kindLabel).font(F.sans(13, .semibold)).foregroundStyle(s.replyKind == "form" ? P.muted : P.blue) }
                 }
                 Spacer()
                 if s.status != "pending" { Chip(text: s.statusLabel, tone: s.status == "accepted" ? "blue" : "gray") }
@@ -75,8 +81,13 @@ struct SubSheet: View {
     @State private var choosing = false
     @State private var taken: [String] = []
     @State private var confirmDelete = false
+    @State private var declining = false
+    @State private var kind = ""
+    @State private var said = ""
+    @State private var remind = true
 
     var body: some View {
+        let kinds = store.replyKinds(sub.id)
         NavigationStack {
             Form {
                 Section {
@@ -95,6 +106,23 @@ struct SubSheet: View {
                         Button("Save the acceptance") { accept(taken) }.buttonStyle(PrimaryButtonStyle(wide: true)).disabled(taken.isEmpty)
                     }
                 }
+                if declining {
+                    Section {
+                        ForEach(kinds) { k in
+                            Button { if k.warm { kind = k.key } else { reply(k.key) } } label: { choice(k.label, on: kind == k.key) }
+                        }
+                        Button { reply("") } label: { choice("Not sure", on: sub.status == "rejected" && kind.isEmpty) }
+                    } header: { ListHeader("What kind of no was it?") } footer: {
+                        ListFooter(kinds.first(where: { $0.key == kind && $0.warm })?.plan ?? "Most form letters say they hope to see more of your work. Only count it as asked to see more when they name a poem, say it came close, or tell you to send again.")
+                    }
+                    if kinds.contains(where: { $0.key == kind && $0.warm }) {
+                        Section(header: ListHeader("Worth remembering")) {
+                            TextField("A poem they named, or when to send again", text: $said, axis: .vertical).lineLimit(2...6)
+                            if sub.canBell { Toggle("Remind me when they open again", isOn: $remind).tint(P.blue) }
+                            Button("Save") { reply(kind) }.buttonStyle(PrimaryButtonStyle(wide: true))
+                        }
+                    }
+                }
                 if sub.status == "pending" && sub.poems.filter({ !$0.withdrawn }).count > 1 {
                     Section {
                         ForEach(sub.poems.filter { !$0.withdrawn }) { p in
@@ -111,6 +139,11 @@ struct SubSheet: View {
             }
             .navigationTitle(sub.journal)
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                kind = sub.replyKind
+                said = sub.notes
+                declining = sub.status == "rejected"
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Edit") {
@@ -120,7 +153,10 @@ struct SubSheet: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    // Declined, but no kind picked yet: still record the answer.
+                    Button("Done") { if declining && (sub.status != "rejected" || kind != sub.replyKind || said != sub.notes) { reply(kind) } else { dismiss() } }
+                }
             }
             .confirmationDialog("Remove this submission?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { store.change("removeSub", sub.id); dismiss() }
@@ -136,8 +172,24 @@ struct SubSheet: View {
         if n > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { onAccepted() } }
     }
 
+    private func reply(_ kind: String) {
+        let warm = kind == "personal" || kind == "invited"
+        store.change("setReply", jsonText(ReplyForm(id: sub.id, kind: kind, notes: warm ? said : nil, remind: warm && sub.canBell && remind)), store.today)
+        dismiss()
+    }
+
+    private func choice(_ label: String, on: Bool) -> some View {
+        HStack {
+            Text(label).foregroundStyle(P.ink)
+            Spacer()
+            if on { Image(systemName: "checkmark").foregroundStyle(P.blue) }
+        }
+    }
+
     private func answer(_ label: String, _ status: String) -> some View {
         Button {
+            if status == "rejected" { choosing = false; declining = true; return }
+            declining = false
             if status == "accepted" {
                 if active.count > 1 { taken = active.map(\.id); choosing = true } else { accept(active.map(\.id)) }
                 return
@@ -145,11 +197,7 @@ struct SubSheet: View {
             store.change("setSubStatus", sub.id, status, store.today)
             dismiss()
         } label: {
-            HStack {
-                Text(label).foregroundStyle(P.ink)
-                Spacer()
-                if sub.status == status { Image(systemName: "checkmark").foregroundStyle(P.blue) }
-            }
+            choice(label, on: declining ? status == "rejected" : sub.status == status)
         }
     }
 }

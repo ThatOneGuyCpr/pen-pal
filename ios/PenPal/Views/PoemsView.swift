@@ -43,12 +43,16 @@ struct PoemsView: View {
         .searchable(text: $query, prompt: "Search your poems")
         .navigationTitle("Poems")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: ObsidianRoute()) { Image(systemName: "link") }.accessibilityLabel("Poems in Obsidian")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add poems")
             }
         }
         .navigationDestination(for: PoemRoute.self) { r in PoemDetailView(id: r.id) }
         .navigationDestination(for: GroupRoute.self) { r in GroupView(id: r.id) }
+        .navigationDestination(for: ObsidianRoute.self) { _ in ObsidianView() }
         .sheet(isPresented: $adding) { AddPoemsSheet() }
         .sheet(item: $newGroup) { f in GroupEditSheet(form: f) }
     }
@@ -102,6 +106,11 @@ struct PoemDetailView: View {
     @State private var lines = ""
     @State private var pages = ""
     @State private var seasons: [String] = []
+    @State private var note = ""
+    @State private var noteLine = ""
+    @State private var paths: [String] = []
+    @State private var choosing = false
+    @Environment(\.openURL) private var openURL
     @State private var loaded = false
     @State private var error = ""
     @State private var confirmDelete = false
@@ -129,6 +138,23 @@ struct PoemDetailView: View {
                 } footer: {
                     ListFooter("Optional. Used to check journals' limits and match poems to the right issue.")
                 }
+                if store.vault != nil || !p.noteLink.isEmpty {
+                    Section {
+                        if let url = URL(string: p.noteLink), !p.noteLink.isEmpty {
+                            Button { openURL(url) { ok in if !ok { noteLine = "Obsidian did not open. Is it on this iPhone?" } } } label: { Label("Open in Obsidian", systemImage: "arrow.up.forward.app") }
+                        }
+                        if store.vault != nil {
+                            Button { choosing = true } label: {
+                                LabeledContent("Note") { Text(note.isEmpty ? "None" : note).multilineTextAlignment(.trailing) }
+                            }
+                            .foregroundStyle(P.ink)
+                            if !note.isEmpty { Button("Count its lines") { count() } }
+                        }
+                        if !noteLine.isEmpty { Text(noteLine).font(F.sans(14)).foregroundStyle(P.ink2) }
+                    } header: { ListHeader("Obsidian") } footer: {
+                        ListFooter("Pen Pal opens the note only to count its lines. The poem is never saved here.")
+                    }
+                }
                 Section(header: ListHeader("Notes")) {
                     TextField("Revisions, where it fits, anything", text: $notes, axis: .vertical).lineLimit(3...8)
                 }
@@ -154,8 +180,8 @@ struct PoemDetailView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    struct Edit: Encodable { let id: String; let title: String; let status: String; let notes: String; let lines: String; let pages: String; let seasons: [String] }
-                    if let r = store.decode(SaveResult.self, store.change("savePoem", jsonText(Edit(id: id, title: title, status: status, notes: notes, lines: lines, pages: pages, seasons: seasons)))) {
+                    struct Edit: Encodable { let id: String; let title: String; let status: String; let notes: String; let lines: String; let pages: String; let seasons: [String]; let obsidian: String }
+                    if let r = store.decode(SaveResult.self, store.change("savePoem", jsonText(Edit(id: id, title: title, status: status, notes: notes, lines: lines, pages: pages, seasons: seasons, obsidian: note)))) {
                         error = r.error
                     }
                 }
@@ -164,7 +190,22 @@ struct PoemDetailView: View {
         }
         .onAppear {
             guard !loaded, let p else { return }
-            title = p.title; status = p.status; notes = p.notes; lines = p.lines; pages = p.pages; seasons = p.seasons; loaded = true
+            title = p.title; status = p.status; notes = p.notes; lines = p.lines; pages = p.pages; seasons = p.seasons; note = p.obsidian; loaded = true
+        }
+        .task {
+            guard store.vault != nil else { return }
+            paths = await store.listNotes()
+            if note.isEmpty, let p {
+                let hit = store.findNote(paths, title: p.title)
+                if !hit.isEmpty { noteLine = "Found \(hit). Tap Note to link it." }
+            }
+        }
+        .sheet(isPresented: $choosing) {
+            NotePicker(paths: paths, title: title, current: note) { picked in
+                note = picked
+                noteLine = picked.isEmpty ? "Unlinked. Tap Save to keep it." : ""
+                if !picked.isEmpty { count() }
+            }
         }
         .confirmationDialog("Remove this poem?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -173,6 +214,19 @@ struct PoemDetailView: View {
             }
         } message: {
             Text("It comes out of any submissions too.")
+        }
+    }
+
+    private func count() {
+        noteLine = "Reading…"
+        Task {
+            switch await store.countNote(note, title: title) {
+            case .lines(0): noteLine = "Pen Pal found no lines of a poem in that note."
+            case .lines(let n):
+                noteLine = lines == "\(n)" ? "\(n) line\(n == 1 ? "" : "s"), the same as here." : "Counted \(n) line\(n == 1 ? "" : "s"). Tap Save to keep it."
+                lines = "\(n)"
+            case .failed(let why): noteLine = why
+            }
         }
     }
 }

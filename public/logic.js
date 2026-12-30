@@ -12,6 +12,11 @@
   const POEM_STATUSES = ['draft', 'ready', 'published'];
   const SUB_STATUSES = ['pending', 'accepted', 'rejected', 'withdrawn'];
   const SIM_VALUES = ['yes', 'no', 'unknown'];
+  // What kind of no it was. '' means not noted. The last two are the encouraging ones.
+  const REPLY_KINDS = [['form', 'Form letter'], ['personal', 'Personal note'], ['invited', 'Asked to see more']];
+  const REPLY_KEYS = REPLY_KINDS.map((k) => k[0]);
+  const WARM = ['personal', 'invited'];
+  const replyLabel = (k) => (REPLY_KINDS.find((x) => x[0] === k) || ['', ''])[1];
   const REPEATS = ['none', 'yearly'];
   const MS_KINDS = ['chapbook', 'full-length', 'other'];
   const ENTRY_STATUSES = ['planned', 'pending', 'finalist', 'accepted', 'rejected', 'withdrawn'];
@@ -91,6 +96,11 @@
       credit: str(r.credit, 600).trim(),
     };
   }
+  // A note's place inside the vault: folders and a name, never a way out of it.
+  function vaultPath(v) {
+    const parts = str(v, 600).replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
+    return parts.length && !parts.some((x) => x === '..' || x === '.') && /\.md$/i.test(parts[parts.length - 1]) ? parts.join('/') : '';
+  }
   const SEASONS = ['spring', 'summer', 'fall', 'winter'];
   const small = (v) => { const n = intOrNull(v); return n && n > 0 && n < 10000 ? n : null; };
   // A few poems you send out together. Only their ids: the titles live on the poems.
@@ -108,6 +118,7 @@
       publishedDate: str(p.publishedDate, 60),
       notes: str(p.notes, 5000),
       rights: normalizeRights(p.rights),
+      obsidian: vaultPath(p.obsidian), // where its note is in your Obsidian vault, like Poems/Salt.md
       lines: small(p.lines), pages: small(p.pages), // how long it is; the poem itself is never here
       seasons: SEASONS.filter((x) => arr(p.seasons).includes(x)),
     }, p);
@@ -152,6 +163,7 @@
       journalId: str(s.journalId, 80),
       sentDate: dateOr(s.sentDate),
       status: SUB_STATUSES.includes(s.status) ? s.status : 'pending',
+      replyKind: s.status === 'rejected' && REPLY_KEYS.includes(s.replyKind) ? s.replyKind : '',
       acceptedPoemIds: arr(s.acceptedPoemIds).map((x) => str(x, 80)).filter(Boolean),
       withdrawnPoemIds: arr(s.withdrawnPoemIds).map((x) => str(x, 80)).filter(Boolean),
       responseDate: dateOr(s.responseDate),
@@ -238,6 +250,7 @@
       savedFinds: normalizeSavedFinds(s.savedFinds),
       kit: normalizeKit(s.kit),
       plan: normalizePlanPrefs(s.plan),
+      obsidian: normalizeVault(s.obsidian),
     }, s);
   }
 
@@ -329,13 +342,15 @@
     const active = activePoemIds(sub);
     const picked = arr(acceptedIds).filter((id) => active.includes(id));
     sub.status = 'accepted';
+    sub.replyKind = '';
     sub.acceptedPoemIds = picked.length ? picked : active;
     sub.responseDate = dateOr(date) || sub.responseDate;
     const ids = new Set(sub.acceptedPoemIds);
     return withdrawAlerts(data).filter((a) => ids.has(a.poem.id));
   }
 
-  function setSubmissionStatus(data, subId, status, date) {
+  // kind: what sort of rejection it was (REPLY_KINDS), when you say.
+  function setSubmissionStatus(data, subId, status, date, kind) {
     const sub = data.submissions.find((s) => s.id === subId);
     if (!sub || !SUB_STATUSES.includes(status)) throw new Error('Bad submission or status');
     if (status === 'accepted') return acceptSubmission(data, subId, [], date);
@@ -343,7 +358,63 @@
     if (status === 'pending') sub.responseDate = '';
     else sub.responseDate = dateOr(date) || sub.responseDate;
     if (status !== 'accepted') sub.acceptedPoemIds = [];
+    sub.replyKind = status === 'rejected' && REPLY_KEYS.includes(kind) ? kind : '';
+    sub.snoozedUntil = '';
     return [];
+  }
+
+  // ---------- encouraging rejections ----------
+  // The last warm no from a journal, and whether you have sent there again since.
+  // Returns { kind, date, sub, used } or null. A form letter after you sent again does not bring it back.
+  function encouragement(data, journalId) {
+    const when = (s) => s.responseDate || s.sentDate || '';
+    const subs = data.submissions.filter((s) => s.journalId === journalId);
+    const warm = subs.filter((s) => s.status === 'rejected' && WARM.includes(s.replyKind)).sort((a, b) => when(b).localeCompare(when(a)))[0];
+    if (!warm) return null;
+    const used = subs.some((s) => s !== warm && s.sentDate && s.sentDate >= when(warm));
+    return { kind: warm.replyKind, date: when(warm), sub: warm, used };
+  }
+  // In words, for a list or a reason: "asked to see more in March 2027".
+  const warmText = (w) => (w.kind === 'invited' ? 'asked to see more' : 'sent a personal note') + (w.date ? ' in ' + monthName(w.date.slice(0, 7)) : '');
+  // Journals that were encouraging, are open now, and have not had anything from you since.
+  // With reading periods: from the next one after their reply. Without: once a decent interval has passed.
+  const WARM_WAIT = { invited: 30, personal: 90 };
+  function encouragers(data, today) {
+    const out = [];
+    for (const j of data.journals) {
+      const w = encouragement(data, j.id);
+      if (!w || w.used || !w.date) continue;
+      const win = currentWindow(j, today);
+      // Dates that have passed and do not repeat say nothing about when they read next.
+      const dated = !win.always && !!(win.opens || win.closes) && !(win.closes && win.closes < today);
+      const open = win.always || (dated && (!win.opens || win.opens <= today) && (!win.closes || win.closes >= today));
+      const waited = daysBetween(w.date, today) >= WARM_WAIT[w.kind];
+      const next = dated && win.opens && win.opens > w.date; // a reading period that started after they wrote
+      const due = dated ? open && (next || (!win.opens && waited)) : waited;
+      const waiting = data.submissions.some((s) => s.journalId === j.id && s.status === 'pending');
+      const snoozed = !!(w.sub.snoozedUntil && today < w.sub.snoozedUntil);
+      out.push({ journal: j, kind: w.kind, date: w.date, sub: w.sub, open, unknown: !win.always && !dated, opens: dated ? win.opens : '', closes: dated ? win.closes : '',
+        waiting, snoozed, due: due && !waiting && !snoozed });
+    }
+    const rank = (x) => (x.kind === 'invited' ? 0 : 1);
+    return out.sort((a, b) => b.due - a.due || rank(a) - rank(b) || (a.closes || '9999').localeCompare(b.closes || '9999') || a.journal.name.localeCompare(b.journal.name));
+  }
+  // Would the reminder bell do anything for this journal: a reading period still to come, and not on already.
+  function bellHelps(journal, today) {
+    if (!journal || journal.alwaysOpen || journal.notify) return false;
+    const w = currentWindow(journal, today);
+    return isRecurring(journal) || !!(w.opens && w.opens > today);
+  }
+  // What happens after you note an encouraging no, in a sentence.
+  function warmPlan(journal, kind, today) {
+    const wait = kind === 'invited' ? 'a month' : 'three months';
+    if (journal && journal.alwaysOpen) return 'They read all year, so Pen Pal will bring them up on your Desk in ' + wait + '.';
+    if (journal && (journal.notify || bellHelps(journal, today)) && (currentWindow(journal, today).closes || '9999') >= today) return 'Pen Pal will bring them up on your Desk when their next reading period opens.';
+    return 'Pen Pal does not have their next reading dates, so it will bring them up on your Desk in ' + wait + '.';
+  }
+  function snoozeEncouragement(data, subId, today, days) {
+    const s = data.submissions.find((x) => x.id === subId);
+    if (s) s.snoozedUntil = addDays(today, days || 60);
   }
 
   // Withdraw one poem from a (possibly multi-poem) pending submission.
@@ -675,8 +746,9 @@
         if (w.opens) {
           const n = daysBetween(today, w.opens);
           if (n >= 0 && n <= days) {
+            const warm = encouragement(data, j.id);
             out.push({ key: j.id + ':opens:' + w.opens, journalId: j.id, name: j.name, kind: 'opens', date: w.opens, daysAway: n,
-              title: j.name + ' opens ' + when(n), body: period || 'Opens ' + dayLabel(w.opens) + '.' });
+              title: j.name + ' opens ' + when(n), body: (warm && !warm.used ? 'They ' + warmText(warm) + '. ' : '') + (period || 'Opens ' + dayLabel(w.opens) + '.') });
           }
         }
         if (w.closes) {
@@ -721,10 +793,12 @@
   }
   function stats(data) {
     const c = { sent: data.submissions.length, pending: 0, accepted: 0, rejected: 0, withdrawn: 0 };
+    const kinds = { form: 0, personal: 0, invited: 0, unknown: 0 };
     const waits = [];
     let fees = 0;
     for (const s of data.submissions) {
       c[s.status]++;
+      if (s.status === 'rejected') kinds[s.replyKind || 'unknown']++;
       if (s.feePaid) fees += s.feePaid;
       if (s.status !== 'pending' && s.sentDate && s.responseDate) {
         const n = daysBetween(s.sentDate, s.responseDate);
@@ -735,6 +809,7 @@
     const decided = c.accepted + c.rejected;
     return Object.assign(c, {
       medianDays: median(waits),
+      replyKinds: kinds,
       feesTotal: fees,
       acceptRate: decided ? c.accepted / decided : null,
       poemsTotal: data.poems.length,
@@ -819,7 +894,7 @@
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function toCSV(data) {
-    const header = ['Date sent', 'Journal', 'Poems', 'Status', 'Accepted poems', 'Response date', 'Days to response', 'Fee paid', 'Notes'];
+    const header = ['Date sent', 'Journal', 'Poems', 'Status', 'Kind of reply', 'Accepted poems', 'Response date', 'Days to response', 'Fee paid', 'Notes'];
     const rows = data.submissions
       .slice()
       .sort((a, b) => (b.sentDate || '').localeCompare(a.sentDate || ''))
@@ -832,6 +907,7 @@
           j ? j.name : '(deleted journal)',
           s.poemIds.map(title).join('; '),
           s.status,
+          replyLabel(s.replyKind),
           acceptedPoemIdsOf(s).map(title).join('; '),
           s.responseDate,
           wait,
@@ -866,6 +942,7 @@
         journal: j, name: j ? j.name : '(deleted journal)', sent: subs.length,
         pending: count('pending'), accepted, rejected, withdrawn: count('withdrawn'),
         decided: accepted + rejected,
+        warm: subs.filter((s) => WARM.includes(s.replyKind)).length,
         acceptRate: accepted + rejected ? accepted / (accepted + rejected) : null,
         medianDays: median(waits), waits: waits.length,
       });
@@ -1109,7 +1186,10 @@
     ['indigenous', 'Indigenous writers'], ['lgbtq', 'LGBTQ+ writers'], ['women', 'Women writers'], ['emerging', 'Emerging writers'],
     ['south', 'The South'], ['florida', 'Florida'], ['narrative', 'Narrative'], ['experimental', 'Experimental'],
     ['formal', 'Formal verse'], ['translation', 'Translation'], ['nature', 'Nature'], ['speculative', 'Speculative'],
+    ['faith', 'Faith'], ['grief', 'Grief and loss'], ['health', 'Illness and recovery'],
   ];
+  // The ones about what the poem is, not who wrote it.
+  const SUBJECTS = ['narrative', 'experimental', 'formal', 'translation', 'nature', 'speculative', 'faith', 'grief', 'health'];
   const FOCUS_KEYS = FOCUS.map((f) => f[0]);
   const focusLabel = (k) => (FOCUS.find((f) => f[0] === k) || [k, k])[1];
   const FORMATS = ['print', 'online'];
@@ -1289,7 +1369,7 @@
         return { entry: e, state: dirState(e, today, o.within), mine, sent };
       })
       .filter(({ entry: e, state, sent }) => {
-        const hay = (e.name + ' ' + e.note + ' ' + e.tags.join(' ') + ' ' + e.paysNote + ' ' + e.focus.map(focusLabel).join(' ')).toLowerCase();
+        const hay = (e.name + ' ' + e.theme + ' ' + e.note + ' ' + e.tags.join(' ') + ' ' + e.paysNote + ' ' + e.focus.map(focusLabel).join(' ')).toLowerCase();
         if (words.some((w) => !hay.includes(w))) return false;
         if (poemId && !fitsPoem(data, e, findMine(data, e), poemId)) return false;
         return matchesFind(e, state, sent, o);
@@ -1348,6 +1428,100 @@
       pages: poems.reduce((t, p) => t + (p.pages || 0), 0), unsized: poems.filter((p) => !p.pages).length };
   }
 
+  // ---------- poems kept in Obsidian ----------
+  // Pen Pal remembers which note a poem is in and how many lines it has. The text is read to count them and
+  // then dropped; it is never saved here. The vault's name and the notes' places are the same on every
+  // device, so they are saved with your data. Where the vault is on this PC is not (that is in settings.json).
+  function normalizeVault(v) {
+    v = v && typeof v === 'object' ? v : {};
+    return { vault: str(v.vault, 200).trim(), folder: str(v.folder, 500).replace(/\\/g, '/').split('/').filter((x) => x && x !== '..' && x !== '.').join('/') };
+  }
+  function saveVault(data, fields) {
+    data.settings = normalizeSettings(Object.assign({}, data.settings, { obsidian: normalizeVault(Object.assign({}, data.settings.obsidian, fields)) }));
+  }
+  const noteTitle = (path) => String(path || '').split('/').pop().replace(/\.md$/i, '');
+  // The link that opens a note in Obsidian. '' until the vault's name is known.
+  function noteLink(data, poem) {
+    const v = normalizeVault(data.settings.obsidian).vault;
+    return v && poem && poem.obsidian ? 'obsidian://open?vault=' + encodeURIComponent(v) + '&file=' + encodeURIComponent(poem.obsidian.replace(/\.md$/i, '')) : '';
+  }
+  // Titles match whatever the quotes, accents, capitals and punctuation. Windows cannot have ? or : in a file name.
+  const titleKey = (t) => String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+  // How many lines a poem has, from the text of its note. Counts what a reader would call the poem's lines:
+  // not blank lines, the title, tags, links, comments, or anything under a heading like Notes or Drafts.
+  const ASIDE = '(?:notes?|drafts?|old drafts?|earlier drafts?|versions?|ideas?|revisions?|feedback|comments?|submissions?|submitted(?: to)?|sent to|status|sources?|tags?|links?|to ?do|metadata|publication|published(?: in)?)';
+  const ASIDE_HEADING = new RegExp('^' + ASIDE + '\\b', 'i');
+  const ASIDE_LABEL = new RegExp('^' + ASIDE + '\\s*:', 'i');
+  function countLines(text, title) {
+    const body = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+      .replace(/^\s*---\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/, '') // properties
+      .replace(/%%[\s\S]*?%%/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<br\s*\/?>/gi, '\n');
+    const plain = (t) => t.replace(/^[*_~=`]+|[*_~=`]+$/g, '').trim();
+    const key = titleKey(title);
+    let lines = 0, stanzas = 0, gap = true, callout = false;
+    for (const raw of body.split('\n')) {
+      let t = raw.trim();
+      if (/^>\s*\[![\w-]+\]/.test(t)) { callout = true; continue; } // a callout box is a note about the poem
+      if (callout) { if (t.startsWith('>')) continue; callout = false; }
+      t = t.replace(/^(?:>\s*)+/, '').trim();
+      if (!t || /^```/.test(t) || /^(?:-{3,}|\*{3,}|_{3,})$/.test(t)) { gap = true; continue; }
+      const h = t.match(/^#{1,6}\s+(.*)$/);
+      if (h) { if (lines && ASIDE_HEADING.test(plain(h[1]))) break; gap = true; continue; }
+      if (/^(?:#[\p{L}\p{N}_/-]+[\s,]*)+$/u.test(t) || /^(?:!?\[\[[^\]]*\]\][\s,.|\u00b7]*)+$/.test(t)) continue; // tags, links
+      if (!lines && ((key && titleKey(plain(t)) === key) || /^by\s+\p{Lu}/u.test(plain(t)))) continue; // the title again, or a byline
+      if (ASIDE_LABEL.test(plain(t).replace(/[*_]+/g, ''))) { if (lines) break; continue; }
+      lines++;
+      if (gap) { stanzas++; gap = false; }
+    }
+    return { lines, stanzas };
+  }
+
+  // Which folder the poems are probably in: the one you used last, or one called Poems or Poetry.
+  function guessNoteFolder(folders, saved) {
+    const paths = arr(folders).map((f) => f.path);
+    return saved ? (paths.includes(saved) ? saved : '') : paths.find((p) => /(^|\/)(my )?(poems?|poetry)$/i.test(p)) || '';
+  }
+  // Which note belongs to which poem, by title. notes: [{ path, title }] from the vault.
+  // One match is a link; several are left for you to choose. `loose` are notes in your poems folder with no poem here.
+  function matchNotes(data, notes, folder) {
+    const all = arr(notes).map((n) => ({ path: vaultPath(n && n.path), title: noteTitle(n && n.path) })).filter((n) => n.path);
+    const here = folder ? all.filter((n) => n.path.toLowerCase().startsWith(folder.toLowerCase() + '/')) : all;
+    const byKey = new Map(), paths = new Set(all.map((n) => n.path));
+    for (const n of here) { const k = titleKey(n.title); if (k) byKey.set(k, (byKey.get(k) || []).concat(n.path)); }
+    const used = new Set(data.poems.map((p) => p.obsidian).filter((x) => paths.has(x)));
+    const rows = data.poems.map((poem) => {
+      const linked = !!poem.obsidian && paths.has(poem.obsidian);
+      const found = linked ? [] : (byKey.get(titleKey(poem.title)) || []).filter((x) => !used.has(x));
+      if (found.length === 1) used.add(found[0]);
+      return { poem, linked, missing: !!poem.obsidian && !linked, path: linked ? poem.obsidian : found.length === 1 ? found[0] : '', choices: found.length > 1 ? found : [] };
+    }).sort((a, b) => a.poem.title.localeCompare(b.poem.title));
+    const titles = new Set(data.poems.map((p) => titleKey(p.title)));
+    const loose = here.filter((n) => !used.has(n.path) && !titles.has(titleKey(n.title))).sort((a, b) => a.title.localeCompare(b.title));
+    return { rows, loose, notes: here };
+  }
+  // links: [{ poemId, path, lines }]; add: [{ path, lines, status }]. A blank path unlinks. Lines are only filled in when counted.
+  function applyNotes(data, links, add) {
+    let linked = 0, counted = 0, added = 0;
+    for (const x of arr(links)) {
+      const p = poemById(data, x.poemId);
+      if (!p) continue;
+      const path = vaultPath(x.path);
+      if (p.obsidian !== path) { p.obsidian = path; if (path) linked++; }
+      const n = small(x.lines);
+      if (path && n && n !== p.lines) { p.lines = n; counted++; }
+    }
+    const have = new Set(data.poems.map((p) => titleKey(p.title)));
+    for (const x of arr(add)) {
+      const path = vaultPath(x.path), title = noteTitle(path);
+      if (!path || have.has(titleKey(title))) continue;
+      have.add(titleKey(title));
+      data.poems.push(normalizePoem({ id: uid(), title, status: x.status === 'draft' ? 'draft' : 'ready', obsidian: path, lines: x.lines }));
+      added++;
+    }
+    return { linked, counted, added };
+  }
+
   // ---------- where can this poem go? ----------
   // Journals (yours and the directory's) that are open now or opening within `within` days and have not
   // seen this poem. Leaves out ones that do not take simultaneous submissions while the poem is out.
@@ -1381,6 +1555,8 @@
       const fit = poemFit(poem, rulesFor(c.mine, c.entry), today);
       if (fit.over.length) { out.hidden.long++; continue; }
       const notes = [];
+      const warm = c.mine ? encouragement(data, c.mine.id) : null;
+      if (warm && !warm.used) notes.push('They ' + warmText(warm) + '.');
       if (fit.inSeason) notes.push('Reading for ' + fit.issues.join(' and ') + ' issues, which suits it.');
       else if (fit.inSeason === false) notes.push('Reading for ' + fit.issues.join(' and ') + ' issues, so it may feel out of season.');
       if (fit.brief) notes.push('They like short poems.');
@@ -1539,9 +1715,11 @@
   const limitsInWords = (e) => [e.only.length ? 'For ' + e.only.map((k) => focusLabel(k).replace(/^(Women|Writers|Emerging)/, (x) => x.toLowerCase())).join(' and ') + ' only' : '', e.theme ? 'Wants ' + e.theme : ''].filter(Boolean);
 
   // ---------- submission kit: your bio, handles and cover letter ----------
-  const DEFAULT_LETTER = 'Dear {editors},\n\nPlease consider {poems} for publication: {titles}.\n\n{why}\n\n{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
-  const OLD_LETTER = DEFAULT_LETTER.replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', ''); // before 2.8
-  const LETTER_FIELDS = [['{editors}', 'the editor you saved for that journal, or "Editors of" and its name'], ['{why}', 'why this journal, when you turn it on for that submission'], ['{journal}', 'the journal\'s name'], ['{poems}', '"my poem" or "my three poems"'], ['{titles}', 'the poem titles'], ['{count}', 'how many poems'],
+  const DEFAULT_LETTER = 'Dear {editors},\n\n{again}\n\nPlease consider {poems} for publication: {titles}.\n\n{why}\n\n{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
+  // The letters earlier versions came with: 2.8's, then 2.7's. Saved as they were, they count as untouched.
+  const OLD_LETTERS = [DEFAULT_LETTER.replace('{again}\n\n', '')];
+  OLD_LETTERS.push(OLD_LETTERS[0].replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', ''));
+  const LETTER_FIELDS = [['{editors}', 'the editor you saved for that journal, or "Editors of" and its name'], ['{again}', 'a line about their last reply, when they asked to see more'], ['{why}', 'why this journal, when you turn it on for that submission'], ['{journal}', 'the journal\'s name'], ['{poems}', '"my poem" or "my three poems"'], ['{titles}', 'the poem titles'], ['{count}', 'how many poems'],
     ['{simultaneous}', 'a line saying it is a simultaneous submission, when it is'], ['{bio}', 'the longest bio that fits their limit'], ['{name}', 'your name'], ['{email}', 'your email'], ['{handles}', 'your social handles']];
   const wordCount = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
   function normalizeKit(k) {
@@ -1549,7 +1727,7 @@
     return {
       name: str(k.name, 120).trim(), email: str(k.email, 200).trim(), handles: str(k.handles, 400).trim(),
       bioShort: str(k.bioShort, 2000).trim(), bio: str(k.bio, 4000).trim(), bioLong: str(k.bioLong, 6000).trim(),
-      letter: str(k.letter, 8000).trim() === OLD_LETTER ? '' : str(k.letter, 8000).trim(),
+      letter: OLD_LETTERS.includes(str(k.letter, 8000).trim()) ? '' : str(k.letter, 8000).trim(),
     };
   }
   const kitReady = (settings) => { const k = normalizeKit(settings && settings.kit); return !!(k.name && (k.bio || k.bioShort || k.bioLong)); };
@@ -1578,7 +1756,13 @@
   const poemTitles = (data, ids) => arr(ids).map((id) => poemById(data, id)).filter(Boolean).map((p) => p.title);
   // Is any of these poems waiting at another journal?
   const outElsewhere = (data, ids, journalId, skipSubId) => arr(ids).some((id) => pendingSubsFor(data, id).some((s) => s.id !== skipSubId && s.journalId !== journalId));
-  // opts: { simultaneous (default: true when a poem is out elsewhere), subId }
+  // A line for the cover letter about an encouraging reply. Editors like the reminder, and it is true.
+  function againLine(warm) {
+    if (!warm) return '';
+    const sent = warm.sub.sentDate ? ' ' + monthName(warm.sub.sentDate.slice(0, 7)) : ' last';
+    return warm.kind === 'invited' ? 'Thank you for inviting me to send more work after my' + sent + ' submission.' : 'Thank you for your kind note about my' + sent + ' submission.';
+  }
+  // opts: { simultaneous (default: true when a poem is out elsewhere), why, again (default: true when they asked to see more), subId }
   function buildLetter(data, journal, rules, poemIds, opts) {
     opts = opts || {};
     const r = normalizeRules(rules);
@@ -1589,18 +1773,24 @@
     const bio = pickBio(kit, r.bioWords);
     const jn = journal ? journal.name : '';
     const why = opts.why && journal ? journal.why || '' : '';
+    const warm = journal ? encouragement(data, journal.id) : null;
+    const canAgain = !!(warm && !warm.used && warm.sub.id !== opts.subId);
+    const useAgain = canAgain && (opts.again === undefined ? warm.kind === 'invited' : !!opts.again);
+    const again = useAgain ? againLine(warm) : '';
     const vals = {
+      '{again}': again,
       '{editors}': (journal && journal.editor) || 'Editors of ' + (jn || 'your journal'), '{why}': why,
       '{journal}': jn || 'your journal',
       '{poems}': n === 1 ? 'my poem' : n ? 'my ' + (COUNT_WORDS[n] || n) + ' poems' : 'my poems',
       '{count}': n ? COUNT_WORDS[n] || String(n) : '',
-      '{titles}': titleList(titles),
+      '{titles}': titleList(titles) || '[poem titles]',
       '{simultaneous}': sim ? 'This is a simultaneous submission. I will let you know right away if ' + (n === 1 ? 'the poem is' : 'any of these poems are') + ' accepted elsewhere.' : '',
       '{bio}': bio.text, '{name}': kit.name, '{email}': kit.email, '{handles}': kit.handles,
     };
     let template = kit.letter || DEFAULT_LETTER;
     // A letter of your own from before these blanks: the reason goes in after the titles.
     if (why && !template.includes('{why}')) template = template.includes('{titles}') ? template.replace(/^(.*\{titles\}.*)$/m, '$1\n\n{why}') : template + '\n\n{why}';
+    if (again && !template.includes('{again}')) template = /\n\s*\n/.test(template) ? template.replace(/\n\s*\n/, '\n\n{again}\n\n') : '{again}\n\n' + template; // after the greeting
     const body = template.split('\n').map((line) => {
       const used = LETTER_FIELDS.map((f) => f[0]).filter((f) => line.includes(f));
       let text = line.replace(/\{[a-z]+\}/g, (f) => (f in vals ? vals[f] : f));
@@ -1615,7 +1805,7 @@
     if (template.includes('{email}') && !kit.email) missing.push('your email');
     const joined = titles.join(', ');
     return {
-      body, bio, simultaneous: sim, missing,
+      body, bio, simultaneous: sim, missing, again: useAgain, againText: canAgain ? againLine(warm) : '',
       subject: r.subject || (r.via === 'email' ? 'Poetry submission: ' + (kit.name || titles[0] || '') : ''),
       titleField: joined.length <= 300 ? joined : n + ' poems', // the Title box on Submittable
       words: wordCount(body),
@@ -1859,11 +2049,15 @@
       score += src.fee === 0 ? 2 : src.fee === null ? -1 : -Math.min(3, src.fee / 2);
       score += pay ? Math.min(3, pay / 25) : src.pays === 'yes' ? 1 : 0;
       score += reply ? (reply <= 45 ? 2 : reply <= 100 ? 1 : reply >= 240 ? -1 : 0) : 0;
-      if (entry && entry.theme) score -= 3; // only some poems will suit it
+      if (entry && entry.theme && !focus.some((k) => SUBJECTS.includes(k))) score -= 3; // only some poems will suit it
       score += src.simSubs === 'yes' ? 1 : src.simSubs === 'no' ? -2 : 0;
+      const warm = mine ? encouragement(data, mine.id) : null;
+      const asked = warm && !warm.used ? warm : null;
+      if (asked) score += asked.kind === 'invited' ? 6 : 3;
       if (able.some((p) => fit[p.id].inSeason)) score += 1.5;
       if (able.some((p) => fit[p.id].brief)) score += 0.5;
       const reasons = [];
+      if (asked) reasons.push(warmText(asked));
       if (focus.length) reasons.push('Looks for ' + focus.map((k) => focusLabel(k).toLowerCase().replace(/^lgbtq\+/, 'LGBTQ+').replace('florida', 'Florida').replace('the south', 'the South').replace('asian american', 'Asian American').replace('indigenous', 'Indigenous').replace('black', 'Black').replace('latinx', 'Latinx')).join(', '));
       if (pay) reasons.push('pays ' + (pay < 1 ? '' : '$' + pay + ' or more a poem'));
       if (kind === 'quick') reasons.push('answers in about ' + reply + ' days');
@@ -2243,9 +2437,10 @@
   }
 
   // ---------- importing past submissions from a CSV ----------
-  const SUB_FIELDS = ['journal', 'poems', 'sentDate', 'status', 'responseDate', 'fee', 'notes'];
+  const SUB_FIELDS = ['journal', 'poems', 'sentDate', 'status', 'replyKind', 'responseDate', 'fee', 'notes'];
   function guessSubMapping(headers) {
     const rules = [
+      ['replyKind', /(kind|type|tier) of (reply|rejection|response|decline)|(reply|rejection|response|decline) (kind|type|tier)/],
       ['status', /status|result|outcome|^response$|^decision$/],
       ['responseDate', /(response|reply|replied|decision|returned|heard).*(date|on)|date.*(response|reply|decision|heard)|responded/],
       ['sentDate', /sent|submitted|submission date|^date$|date sub/],
@@ -2275,8 +2470,15 @@
     if (/never|lost|no response|no reply|ghost|unanswered|expired|presumed/.test(t)) return { status: 'withdrawn', silent: true, known: true };
     if (/withdr|pulled/.test(t)) return { status: 'withdrawn', silent: false, known: true };
     if (/accept|publish|taken|yes/.test(t)) return { status: 'accepted', silent: false, known: true };
-    if (/reject|declin|pass|no thank|not for us|form/.test(t)) return { status: 'rejected', silent: false, known: true };
+    if (/reject|declin|pass|no thank|not for us|form/.test(t)) return { status: 'rejected', silent: false, known: true, kind: parseReplyKind(t) };
     return { status: 'pending', silent: false, known: false };
+  }
+  // "Rejection (personal)", "form rejection", "encouraging", "invited to resubmit": what trackers call them.
+  function parseReplyKind(raw) {
+    const t = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (/invit|resubmit|re-submit|see more|send (more|again)|asked for more|revise/.test(t)) return 'invited';
+    if (/personal|encourag|higher|tiered|champagne|near miss|close call|shortlist|kind note/.test(t)) return 'personal';
+    return /\bform\b|standard|boilerplate/.test(t) ? 'form' : '';
   }
   function splitTitles(raw) {
     return String(raw == null ? '' : raw)
@@ -2311,7 +2513,7 @@
       if (st.silent) extra.push('Marked as never answered in the import.');
       if (st.status === 'pending') responseDate = '';
       const notes = [get('notes')].concat(extra).filter(Boolean).join('\n');
-      const sub = { sentDate, status: st.status, responseDate, feePaid: parseFee(get('fee')), notes };
+      const sub = { sentDate, status: st.status, replyKind: st.status === 'rejected' ? parseReplyKind(get('replyKind')) || st.kind || '' : '', responseDate, feePaid: parseFee(get('fee')), notes };
       let status = 'new', reason = '';
       if (!journalName || !titles.length) { status = 'skip'; reason = !journalName ? 'No journal.' : 'No poem titles.'; }
       else {
@@ -2384,6 +2586,7 @@
     uid, isDate, daysBetween, addDays, addYears, todayLocal,
     emptyData, normalize, normalizePoem, normalizeJournal, normalizeSubmission, normalizeManuscript, normalizeEntry, normalizeSettings, normalizeRights,
     poemById, journalById, manuscriptById, entryById, activePoemIds, acceptedPoemIdsOf, placement, pendingSubsFor, poemState,
+    REPLY_KINDS, replyLabel, encouragement, encouragers, snoozeEncouragement, warmText, warmPlan, bellHelps, parseReplyKind,
     withdrawAlerts, acceptSubmission, setSubmissionStatus, withdrawPoem, removePoem, removeJournal,
     isRecurring, windowsFrom, currentWindow, windowsText, parseWindowsText,
     feeItems, budgetFor, budgetSummary, budgetYear, budgetCheck, setBudget, monthName, addMonths,
@@ -2398,6 +2601,7 @@
     VIA, SPACINGS, FILE_RULES, LETTER_PLACES, FILE_TYPES, normalizeRules, hasRules, rulesFor, rulesInWords, limitsInWords, dirEntryFor, periodText,
     DEFAULT_LETTER, LETTER_FIELDS, normalizeKit, kitReady, saveKit, pickBio, wordCount, titleList, buildLetter, fileNames, outElsewhere, sendChecklist,
     withdrawals, withdrawNote, markWithdrawn, checkBatch, logBatch, planMonth, planDefaultMonth, normalizePlanPrefs, savePlanPrefs,
+    vaultPath, normalizeVault, saveVault, noteTitle, noteLink, countLines, guessNoteFolder, matchNotes, applyNotes,
     SEASONS, minPoemsFor, issueSeasons, poemFit, groupById, saveGroup, removeGroup, groupReport,
     checkSubmission, upcomingDeadlines, windowAlerts, openNow, staleSubmissions, stats,
     journalStats, responseBuckets, spend,

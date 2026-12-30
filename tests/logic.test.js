@@ -187,7 +187,7 @@ test('CSV output, quoting, and formula guard', () => {
   L.setSubmissionStatus(d, 's1', 'rejected', '2026-10-11');
   const csv = L.toCSV(d);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'Date sent,Journal,Poems,Status,Accepted poems,Response date,Days to response,Fee paid,Notes');
+  assert.equal(lines[0], 'Date sent,Journal,Poems,Status,Kind of reply,Accepted poems,Response date,Days to response,Fee paid,Notes');
   assert.ok(csv.includes('"said ""maybe"", then\nsilence"'));
   assert.ok(csv.includes("\"'=HYPERLINK(\"\"http://x\"\")\""));
   assert.ok(csv.includes('Salt Line; Wet Season'));
@@ -253,7 +253,7 @@ test('old data files load unchanged and gain the new empty parts', () => {
   assert.equal(d.journals[0].repeat, 'none');
   assert.deepEqual(d.manuscripts, []);
   assert.deepEqual(d.entries, []);
-  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN });
+  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' } });
   assert.deepEqual(d.poems[0].rights, { bought: '', issue: '', pubDate: '', exclusiveUntil: '', reprints: 'unknown', revert: '', credit: '' });
   assert.equal(d.journals[0].alwaysOpen, false);
   // normalizing twice changes nothing
@@ -783,7 +783,7 @@ test('a monthly budget applies from its month on, and later changes keep history
   L.setBudget(d, '2026-12', 40);
   assert.equal(L.budgetSummary(d, '2026-12').left, 40); // the planned $25 entry not counted
   assert.deepEqual(L.normalizeSettings({ monthlyBudget: { '2026-13': 5, abc: 3, '2027-02': '40', '2027-01': -5 }, budgetWarnPct: 500 }),
-    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN });
+    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' } });
 });
 
 test('a yearly budget from Pen Pal 2.1 becomes a monthly one', () => {
@@ -1638,8 +1638,10 @@ test('2.8 letter: the editor by name, and why this journal only when asked', () 
   assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /“Snow\.”\n\nI loved the ferry poem in issue 9\./);
   L.saveKit(d, { letter: 'Hi {journal}.\nHere: {titles}.\nBye {name}' });
   assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /^Hi X\.\nHere: “Snow\.”\n\nI loved the ferry poem/);
-  // The letter 2.7 shipped counts as untouched, so it picks up the new greeting.
-  assert.equal(L.normalizeKit({ letter: L.DEFAULT_LETTER.replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', '') }).letter, '');
+  // The letters 2.7 and 2.8 came with count as untouched, so they pick up what is new in it.
+  const end = '{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
+  assert.equal(L.normalizeKit({ letter: 'Dear Editors of {journal},\n\nPlease consider {poems} for publication: {titles}.\n\n' + end }).letter, '');
+  assert.equal(L.normalizeKit({ letter: 'Dear {editors},\n\nPlease consider {poems} for publication: {titles}.\n\n{why}\n\n' + end }).letter, '');
 });
 
 test('2.8 season and length: which issue a period reads for, and what is over a limit', () => {
@@ -1684,4 +1686,242 @@ test('2.8 groups: saved by id, reported everywhere, cleaned up with a deleted po
   L.removeGroup(d, id);
   assert.equal(d.groups.length, 0);
   assert.deepEqual(L.normalize({}).groups, []); // files from before groups
+});
+
+// ---------- 2.9: what kind of no ----------
+const WARM = () => {
+  const d = L.emptyData();
+  d.poems = [{ id: 'a', title: 'Snow', status: 'ready' }, { id: 'b', title: 'Porch', status: 'ready' }].map(L.normalizePoem);
+  d.journals = [
+    { id: 'yearly', name: 'Yearly', opens: '2026-02-01', closes: '2026-03-31', repeat: 'yearly' },
+    { id: 'always', name: 'Always', alwaysOpen: true },
+    { id: 'nodates', name: 'No Dates' },
+    { id: 'plain', name: 'Plain', alwaysOpen: true },
+  ].map(L.normalizeJournal);
+  let n = 0;
+  d.log = (j, sent, date, kind, status) => { const s = L.normalizeSubmission({ id: 's' + (++n), journalId: j, poemIds: ['a'], sentDate: sent }); d.submissions.push(s); if (date) L.setSubmissionStatus(d, s.id, status || 'rejected', date, kind); return s; };
+  return d;
+};
+
+test('2.9 the kind of no is kept with a rejection and nothing else', () => {
+  const d = WARM();
+  const s = d.log('always', '2026-03-01', '2026-04-01', 'personal');
+  assert.equal(s.replyKind, 'personal');
+  assert.equal(L.normalize(JSON.parse(JSON.stringify(d))).submissions[0].replyKind, 'personal');
+  L.setSubmissionStatus(d, s.id, 'pending');
+  assert.equal(s.replyKind, '');
+  L.setSubmissionStatus(d, s.id, 'rejected', '2026-04-01', 'nonsense');
+  assert.equal(s.replyKind, '');
+  L.setSubmissionStatus(d, s.id, 'rejected', '2026-04-01', 'invited');
+  L.acceptSubmission(d, s.id, [], '2026-04-02');
+  assert.equal(s.replyKind, '');
+  assert.equal(L.normalizeSubmission({ status: 'pending', replyKind: 'form' }).replyKind, '');
+  assert.deepEqual(L.REPLY_KINDS.map((k) => k[0]), ['form', 'personal', 'invited']);
+});
+
+test('2.9 an encouraging no counts until you send there again', () => {
+  const d = WARM();
+  assert.equal(L.encouragement(d, 'always'), null);
+  d.log('always', '2026-01-01', '2026-02-01', 'form');
+  assert.equal(L.encouragement(d, 'always'), null);
+  d.log('always', '2026-03-01', '2026-04-10', 'invited');
+  const w = L.encouragement(d, 'always');
+  assert.deepEqual([w.kind, w.date, w.used], ['invited', '2026-04-10', false]);
+  assert.equal(L.warmText(w), 'asked to see more in April 2026');
+  const again = d.log('always', '2026-06-01');
+  assert.equal(L.encouragement(d, 'always').used, true);
+  L.setSubmissionStatus(d, again.id, 'rejected', '2026-07-01', 'form');
+  assert.equal(L.encouragement(d, 'always').used, true, 'a form letter after that does not bring it back');
+  L.setSubmissionStatus(d, again.id, 'rejected', '2026-07-01', 'personal');
+  assert.deepEqual([L.encouragement(d, 'always').kind, L.encouragement(d, 'always').used], ['personal', false]);
+});
+
+test('2.9 when to send again: their next reading period, or after a decent wait', () => {
+  const d = WARM();
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.log('always', '2026-02-05', '2026-03-01', 'personal');
+  d.log('nodates', '2026-02-05', '2026-03-01', 'invited');
+  d.log('plain', '2026-02-05', '2026-03-01', 'form');
+  const due = (t) => L.encouragers(d, t).filter((x) => x.due).map((x) => x.journal.id);
+  assert.deepEqual(due('2026-03-15'), [], 'still the period they answered in');
+  assert.deepEqual(due('2026-04-02'), ['nodates'], 'asked for more, a month on, dates not known');
+  assert.deepEqual(due('2026-06-15'), ['nodates', 'always']);
+  assert.deepEqual(due('2027-02-02'), ['yearly', 'nodates', 'always'], 'the next period has opened');
+  const y = L.encouragers(d, '2027-02-02')[0];
+  assert.deepEqual([y.open, y.closes, y.unknown], [true, '2027-03-31', false]);
+  assert.equal(L.encouragers(d, '2027-02-02').find((x) => x.journal.id === 'nodates').unknown, true);
+  L.snoozeEncouragement(d, y.sub.id, '2027-02-02', 60);
+  assert.ok(!due('2027-02-03').includes('yearly'));
+  d.log('always', '2027-01-10');
+  assert.ok(!due('2027-02-03').includes('always'), 'sent there again');
+  // Dates that passed and do not repeat are the same as no dates
+  Object.assign(d.journals[0], { repeat: 'none' });
+  assert.equal(L.encouragers(d, '2028-01-01').find((x) => x.journal.id === 'yearly').unknown, true);
+});
+
+test('2.9 the reminder, the plan and the poem matches all say so', () => {
+  const d = WARM();
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.journals[0].notify = true;
+  const a = L.windowAlerts(d, '2027-01-30')[0];
+  assert.match(a.body, /^They asked to see more in March 2026\. Reading period Feb 1 to Mar 31\./);
+  d.log('always', '2026-02-05', '2026-05-01', 'personal');
+  const p = L.planMonth(d, null, { month: '2027-02', count: 3, perPacket: 1, poemIds: ['b'] }, '2027-02-01');
+  const by = (n) => p.picks.find((x) => x.name === n);
+  assert.match(by('Yearly').reasons.join('; '), /^asked to see more in March 2026/);
+  assert.match(by('Always').reasons.join('; '), /^sent a personal note in May 2026/);
+  const m = L.poemMatches(d, null, 'b', '2027-02-02').items;
+  assert.ok(m.find((x) => x.name === 'Yearly').notes.includes('They asked to see more in March 2026.'));
+  assert.ok(!m.find((x) => x.name === 'Plain').notes.some((n) => /asked|note/.test(n)));
+});
+
+test('2.9 the letter thanks them: on its own when they asked for more, on request for a note', () => {
+  const d = WARM();
+  L.saveKit(d, { name: 'C', bio: 'A bio.', email: 'c@x.org' });
+  const j = d.journals[1];
+  d.log('always', '2026-02-05', '2026-05-01', 'invited');
+  const l = L.buildLetter(d, j, {}, ['b'], {});
+  assert.match(l.body, /^Dear Editors of Always,\n\nThank you for inviting me to send more work after my February 2026 submission\.\n\nPlease consider/);
+  assert.equal(l.again, true);
+  const off = L.buildLetter(d, j, {}, ['b'], { again: false });
+  assert.doesNotMatch(off.body, /inviting/);
+  assert.doesNotMatch(off.body, /\n\n\n/);
+  assert.match(off.againText, /inviting/, 'still offered');
+  L.setSubmissionStatus(d, d.submissions[0].id, 'rejected', '2026-05-01', 'personal');
+  assert.doesNotMatch(L.buildLetter(d, j, {}, ['b'], {}).body, /kind note/);
+  assert.match(L.buildLetter(d, j, {}, ['b'], { again: true }).body, /Thank you for your kind note about my February 2026 submission\./);
+  // In a letter of his own from before this: right after the greeting.
+  L.saveKit(d, { letter: 'Hi {editors},\n\nHere are {titles}.' });
+  assert.match(L.buildLetter(d, j, {}, ['b'], { again: true }).body, /^Hi Editors of Always,\n\nThank you for your kind note[^\n]*\n\nHere are/);
+  // Nothing to say to a journal that sent a form letter, or once you have sent there again.
+  assert.equal(L.buildLetter(d, d.journals[3], {}, ['b'], { again: true }).againText, '');
+  d.log('always', '2026-06-01');
+  assert.equal(L.buildLetter(d, j, {}, ['b'], { again: true }).againText, '');
+});
+
+test('2.9 counts, the spreadsheet, and importing the kind of no', () => {
+  const d = WARM();
+  d.log('always', '2026-01-01', '2026-02-01', 'form');
+  d.log('always', '2026-02-02', '2026-03-01', 'personal');
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.log('plain', '2026-02-05', '2026-03-01');
+  assert.deepEqual(L.stats(d).replyKinds, { form: 1, personal: 1, invited: 1, unknown: 1 });
+  assert.equal(L.journalStats(d).find((r) => r.name === 'Always').warm, 1);
+  const csv = L.toCSV(d);
+  assert.match(csv, /rejected,Asked to see more,/);
+  const parsed = L.parseCSV(csv);
+  assert.equal(L.guessSubMapping(parsed.headers)[4], 'replyKind');
+  const fresh = L.emptyData();
+  L.applySubImport(fresh, L.buildSubImport(parsed, L.guessSubMapping(parsed.headers), fresh, '2026-04-01'));
+  assert.deepEqual(L.stats(fresh).replyKinds, { form: 1, personal: 1, invited: 1, unknown: 1 }, 'it comes back in as it went out');
+  const kind = (t) => { const s = L.parseSubStatus(t); return s.status + ':' + (s.kind || ''); };
+  assert.equal(kind('Rejection (Personal)'), 'rejected:personal');
+  assert.equal(kind('Form rejection'), 'rejected:form');
+  assert.equal(kind('Rejected, invited to resubmit'), 'rejected:invited');
+  assert.equal(kind('Higher-tier rejection'), 'rejected:personal');
+  assert.equal(kind('Rejected'), 'rejected:');
+});
+
+// ---------- 2.9: poems kept in Obsidian ----------
+const NOTE = `---
+tags: [poem, winter]
+created: 2026-01-02
+---
+# Salt Line
+#poem #winter
+
+The tide comes in
+with nothing in its hands
+
+%% maybe cut this stanza %%
+and leaves
+the same way
+
+## Notes
+Sent to Muzzle in March.
+Try a shorter ending.
+`;
+
+test('2.9 counting lines: the poem, not what is written around it', () => {
+  assert.deepEqual(L.countLines(NOTE, 'Salt Line'), { lines: 4, stanzas: 2 });
+  assert.deepEqual(L.countLines('one\r\ntwo\r\n\r\nthree', 'x'), { lines: 3, stanzas: 2 });
+  assert.deepEqual(L.countLines('', 'x'), { lines: 0, stanzas: 0 });
+  assert.equal(L.countLines('**Salt Line**\nby Christian Richey\n\na\nb', 'Salt line').lines, 2, 'the title and a byline again at the top');
+  assert.equal(L.countLines('a<br>b<br/>c', 'x').lines, 3);
+  assert.equal(L.countLines('> a\n> b\n>\n> c', 'x').lines, 3, 'kept in a quote block');
+  assert.equal(L.countLines('```\n  a\n     b\n```', 'x').lines, 2, 'kept in a code block to hold its spacing');
+  assert.equal(L.countLines('## I\na\nb\n\n## II\nc', 'x').lines, 3, 'numbered sections are part of it');
+  assert.equal(L.countLines('a\nb\n\n---\nNotes: cut the last line', 'x').lines, 2);
+  assert.equal(L.countLines('a\nb\n\n**Submitted to:** Muzzle\nc', 'x').lines, 2);
+  assert.equal(L.countLines('# Draft 3\na\nb', 'x').lines, 2, 'a draft heading at the top does not hide the poem');
+  assert.equal(L.countLines('a\n---\nb', 'x').lines, 2, 'a rule can be a section break');
+  assert.equal(L.countLines('> [!note] For later\n> not the poem\n\na\nb', 'x').lines, 2);
+  assert.equal(L.countLines('[[Winter poems]] [[Grief]]\n![[scan.png]]\na #1 fan\nb', 'x').lines, 2);
+  assert.equal(L.countLines('I take notes on you\nand status is a kind of weather', 'x').lines, 2, 'those words inside a line are fine');
+});
+
+test('2.9 a note keeps its place in the vault, and nothing outside it', () => {
+  assert.equal(L.vaultPath('Poems\\Salt Line.md'), 'Poems/Salt Line.md');
+  assert.equal(L.vaultPath('/Poems//Salt.md'), 'Poems/Salt.md');
+  for (const bad of ['../secret.md', 'Poems/../../x.md', 'Poems/Salt.txt', 'Poems', '', null, 7]) assert.equal(L.vaultPath(bad), '');
+  const d = L.emptyData();
+  const p = L.normalizePoem({ title: 'What is this?', obsidian: 'Poems/New & Raw/What is this.md' });
+  d.poems = [p];
+  assert.equal(L.noteLink(d, p), '', 'no vault yet');
+  L.saveVault(d, { vault: 'My Vault', folder: 'Poems/' });
+  assert.deepEqual(d.settings.obsidian, { vault: 'My Vault', folder: 'Poems' });
+  assert.equal(L.noteLink(d, p), 'obsidian://open?vault=My%20Vault&file=Poems%2FNew%20%26%20Raw%2FWhat%20is%20this');
+  assert.equal(L.noteLink(d, L.normalizePoem({ title: 'x' })), '');
+  assert.equal(L.normalize(JSON.parse(JSON.stringify(d))).poems[0].obsidian, 'Poems/New & Raw/What is this.md');
+});
+
+test('2.9 matching notes to poems by title', () => {
+  const d = L.emptyData();
+  d.poems = [
+    { id: 'a', title: 'What’s Left?' }, { id: 'b', title: 'Porch' }, { id: 'c', title: 'Unwritten' },
+    { id: 'd', title: 'Moved', obsidian: 'Poems/Old place/Moved.md' }, { id: 'e', title: 'Linked', obsidian: 'Poems/Something else.md' },
+  ].map(L.normalizePoem);
+  const notes = ['Poems/Whats Left.md', "Poems/What's Left.md", 'Poems/Porch.md', 'Poems/Drafts/Porch.md', 'Poems/Moved.md', 'Poems/Something else.md', 'Poems/Brand New.md', 'Work/Porch.md', 'Work/Budget.md'].map((path) => ({ path }));
+  const m = L.matchNotes(d, notes, 'Poems');
+  const row = (id) => m.rows.find((r) => r.poem.id === id);
+  assert.equal(row('a').path, "Poems/What's Left.md");
+  assert.deepEqual([row('b').path, row('b').choices], ['', ['Poems/Porch.md', 'Poems/Drafts/Porch.md']]);
+  assert.deepEqual([row('c').path, row('c').choices.length], ['', 0]);
+  assert.deepEqual([row('d').path, row('d').missing], ['Poems/Moved.md', true], 'found again after it moved');
+  assert.deepEqual([row('e').path, row('e').linked], ['Poems/Something else.md', true], 'a link made by hand stays');
+  assert.deepEqual(m.loose.map((n) => n.title), ['Brand New', 'Whats Left']);
+  assert.equal(L.matchNotes(d, notes, '').rows.find((r) => r.poem.id === 'b').choices.length, 3, 'the whole vault');
+});
+
+test('2.9 linking saves places and line counts, and never any of the poem', () => {
+  const d = L.emptyData();
+  d.poems = [{ id: 'a', title: 'Salt Line' }, { id: 'b', title: 'Porch', lines: 9, obsidian: 'Poems/Porch.md' }].map(L.normalizePoem);
+  const n = L.countLines(NOTE, 'Salt Line').lines;
+  const r = L.applyNotes(d, [{ poemId: 'a', path: 'Poems/Salt Line.md', lines: n }, { poemId: 'b', path: '', lines: 40 }], [{ path: 'Poems/New One.md', lines: 12, status: 'ready' }, { path: 'Poems/salt line.md' }]);
+  assert.deepEqual(r, { linked: 1, counted: 1, added: 1 });
+  assert.deepEqual([d.poems[0].obsidian, d.poems[0].lines], ['Poems/Salt Line.md', 4]);
+  assert.deepEqual([d.poems[1].obsidian, d.poems[1].lines], ['', 9], 'unlinked; its own count stays');
+  assert.deepEqual([d.poems[2].title, d.poems[2].status, d.poems[2].lines], ['New One', 'ready', 12]);
+  const saved = JSON.stringify(d);
+  for (const line of ['tide', 'nothing in its hands', 'same way', 'Muzzle', 'cut this']) assert.ok(!saved.includes(line), line);
+});
+
+test('2.9 subjects: faith, grief and illness can be filtered, searched and planned for', () => {
+  const dir = L.loadDirectory({ rev: 1, checked: '2026-12-22', journals: [
+    { id: 'a', name: 'Plain Review', url: 'https://a.example', yearRound: true, fee: 0, simSubs: 'yes' },
+    { id: 'b', name: 'Lantern', url: 'https://b.example', yearRound: true, fee: 0, simSubs: 'yes', theme: 'work seen through a spiritual lens', focus: ['faith'] },
+    { id: 'c', name: 'Night Ship', url: 'https://c.example', yearRound: true, fee: 0, simSubs: 'yes', theme: 'speculative poems', focus: ['black', 'speculative'] },
+  ] });
+  const d = L.normalize({ poems: [{ id: 'p', title: 'P', status: 'ready' }] });
+  const T = '2026-12-22';
+  assert.deepEqual(L.searchDirectory(dir, d, { focus: ['faith'] }, T).map((r) => r.entry.name), ['Lantern']);
+  assert.deepEqual(L.searchDirectory(dir, d, { q: 'spiritual' }, T).map((r) => r.entry.name), ['Lantern'], 'the theme is searched too');
+  const first = (focus) => L.planMonth(d, dir, { month: '2026-12', count: 1, focus }, T).picks[0];
+  assert.equal(first([]).name, 'Plain Review', 'a themed journal waits behind an open one');
+  const faith = first(['faith']);
+  assert.equal(faith.name, 'Lantern', 'unless its theme is what you asked for');
+  assert.match(faith.reasons.join(', '), /faith/i);
+  // Asking for Black-led journals says nothing about liking speculative poems.
+  const by = Object.fromEntries(L.planMonth(d, dir, { month: '2026-12', count: 3, focus: ['black'] }, T).picks.map((x) => [x.name, x]));
+  assert.match(by['Night Ship'].notes.join(' '), /They want speculative poems/);
 });

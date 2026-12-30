@@ -1,3 +1,13 @@
+Pen Pal for iPhone 1.5.0
+
+New:
+- Tap Declined and say what kind of no it was: a form letter, a personal note, or asked to see more. The encouraging ones come back to the Desk when that journal is reading, and your next letter can mention them.
+- Poems in Obsidian (Settings): choose your vault once and Pen Pal matches each poem to its note, counts its lines, and opens it. Your poems are never saved in Pen Pal, and the vault is never changed.
+- Insights shows what the rejections said and who is worth sending to again.
+- Find journals can filter by Faith, Grief and loss, and Illness and recovery.
+
+Update: download PenPal.ipa and open it in LiveContainer. Your data is in iCloud and isn't touched. Update your PCs to 2.9.0 as well.
+
 Pen Pal for iPhone 1.4.0
 
 New:

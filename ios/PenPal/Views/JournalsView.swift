@@ -37,8 +37,9 @@ struct JournalsView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(j.name).font(F.sans(16, .semibold))
                                     Text(j.line).font(F.sans(13.5)).foregroundStyle(P.muted)
-                                    if !j.chip.isEmpty || j.pays {
+                                    if !j.chip.isEmpty || j.pays || !j.warm.isEmpty {
                                         HStack(spacing: 6) {
+                                            if !j.warm.isEmpty { Chip(text: j.warm, tone: "blue") }
                                             if !j.chip.isEmpty { Chip(text: j.chip, tone: j.tone) }
                                             if j.pays { Chip(text: "Pays") }
                                         }
@@ -121,6 +122,10 @@ struct JournalDetailView: View {
                         }
                     }
                     .padding(.horizontal, 4)
+
+                    if !j.warm.isEmpty {
+                        Label(j.warm, systemImage: "envelope.open").font(F.sans(15, .semibold)).foregroundStyle(P.blue).card(padding: 14)
+                    }
 
                     if j.hasDates {
                         VStack(alignment: .leading, spacing: 10) {

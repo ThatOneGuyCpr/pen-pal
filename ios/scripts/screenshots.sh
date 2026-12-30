@@ -12,9 +12,18 @@ xcrun simctl install "$DEV" "$APP"
 DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)
 mkdir -p "$DATA/Documents/Demo"
 cp ../tests/fixtures/ios-demo.json "$DATA/Documents/Demo/tracker.json"
-for screen in desk journals journal:rm send:pl poems sent settings connect budget insights editsub:s5 find filters dir:copper-nickel poem:p2 quickadd dir:whale-road-review kit plan batch withdraw letter group:g1 journaledit; do
+# A pretend Obsidian vault, for the screens that match poems to notes.
+VAULT="$DATA/Documents/DemoVault"
+mkdir -p "$VAULT/.obsidian" "$VAULT/Poems/Old" "$VAULT/Work"
+printf -- '---\ntags: [poem]\n---\n# Salt Year\n\none\ntwo\nthree\n\nfour\nfive\n\n## Notes\nnot the poem\n' > "$VAULT/Poems/Salt Year.md"
+printf 'one\ntwo\nthree\n' > "$VAULT/Poems/Tide Chart.md"
+printf 'one\n' > "$VAULT/Poems/Ferry at Dusk.md"
+printf 'one\n' > "$VAULT/Poems/Old/Ferry at Dusk.md"
+printf 'one\ntwo\n' > "$VAULT/Poems/Night Bus.md"
+printf 'numbers\n' > "$VAULT/Work/Budget.md"
+for screen in desk journals journal:rm send:pl poems sent settings connect budget insights editsub:s5 find filters dir:copper-nickel poem:p2 quickadd dir:whale-road-review kit plan batch withdraw letter group:g1 journaledit reply:s3 obsidian poem:p1 journal:pa send:pa; do
   name=$(echo "$screen" | tr ':' '-')
-  SIMCTL_CHILD_PENPAL_FOLDER="$DATA/Documents/Demo" SIMCTL_CHILD_PENPAL_SCREEN="$screen" \
+  SIMCTL_CHILD_PENPAL_FOLDER="$DATA/Documents/Demo" SIMCTL_CHILD_PENPAL_VAULT="$VAULT" SIMCTL_CHILD_PENPAL_SCREEN="$screen" \
     xcrun simctl launch --terminate-running-process "$DEV" "$BID" >/dev/null
   sleep 6
   xcrun simctl io "$DEV" screenshot "$OUT/$name.png" >/dev/null

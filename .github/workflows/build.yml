@@ -25,7 +25,7 @@ jobs:
           node-version: '22'
 
       - name: Logic tests
-        run: node --test tests/logic.test.js
+        run: node --test tests/logic.test.js tests/directory-tool.test.js
 
       - name: Server and updater tests
         run: python -m unittest discover -s tests -p "test_*.py"
@@ -172,7 +172,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_VERSION: "2.8.0"
+          OLD_VERSION: "2.8.1"
         run: |
           Get-Process PenPal -ErrorAction SilentlyContinue | Stop-Process -Force
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v$env:OLD_VERSION/PenPal-windows.zip" -OutFile old-release.zip

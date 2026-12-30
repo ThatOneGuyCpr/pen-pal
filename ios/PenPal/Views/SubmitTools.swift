@@ -84,23 +84,36 @@ struct SendHelpSections: View {
     let poemIds: [String]
     var date = ""
     @State private var why = false
+    @State private var again: Bool?
+    @Environment(\.openURL) private var openURL
     @State private var ticked: Set<String> = []
     @State private var simultaneous: Bool?
     @State private var own: String?
 
     var body: some View {
-        if let h = store.sendHelp(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, date: date.isEmpty ? store.today : date) {
+        if let h = store.sendHelp(journalId: journalId, poemIds: poemIds, simultaneous: simultaneous, why: why, again: again, date: date.isEmpty ? store.today : date) {
             Section(header: ListHeader("What they ask for")) {
                 ForEach(h.asked) { row($0) }
                 if !h.usual.isEmpty {
                     Text(h.usualLine).font(F.sans(13)).foregroundStyle(P.muted)
                     ForEach(h.usual) { row($0) }
                 }
+                ForEach(h.noteLinks) { n in
+                    if let url = URL(string: n.link) { Button { openURL(url) } label: { Label("Open \(n.title) in Obsidian", systemImage: "arrow.up.forward.app") } }
+                }
             }
             Section {
                 if !h.missing.isEmpty { Text(h.missing).font(F.sans(14)).foregroundStyle(P.ink2) }
                 Toggle("Say it is a simultaneous submission", isOn: Binding(get: { h.simultaneous }, set: { simultaneous = $0; own = nil })).tint(P.blue)
                 if h.noSim { Text("They do not take simultaneous submissions.").font(F.sans(13)).foregroundStyle(P.red) }
+                if !h.againText.isEmpty {
+                    Toggle(isOn: Binding(get: { h.again }, set: { again = $0; own = nil })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Mention their last reply")
+                            Text(h.againText).font(F.sans(13)).foregroundStyle(P.muted)
+                        }
+                    }.tint(P.blue)
+                }
                 if !h.whyText.isEmpty {
                     Toggle(isOn: Binding(get: { why }, set: { why = $0; own = nil })) {
                         VStack(alignment: .leading, spacing: 2) {

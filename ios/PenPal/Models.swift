@@ -38,6 +38,8 @@ struct Need: Decodable, Identifiable {
     var text: String
     var subId: String
     var poemId: String
+    /// The journal to send to again, on a "Send again" card.
+    var journalId: String?
 }
 
 struct JCard: Decodable, Identifiable {
@@ -79,6 +81,7 @@ struct JRow: Decodable, Identifiable {
     var pays: Bool
     var notify: Bool
     var always: Bool
+    var warm: String
 }
 
 struct JDetail: Decodable {
@@ -99,6 +102,7 @@ struct JDetail: Decodable {
     var facts: [Fact]
     var rules: [DirFact]
     var dirRules: String
+    var warm: String
     var remindText: String
     var subs: [JSub]
     var form: JForm
@@ -292,6 +296,8 @@ struct PoemDetail: Decodable {
     var lines: String
     var pages: String
     var seasons: [String]
+    var obsidian: String
+    var noteLink: String
     var state: String
     var label: String
     var history: [PoemHistory]
@@ -336,6 +342,10 @@ struct Subs: Decodable {
 
 struct SubRow: Decodable, Identifiable {
     var id: String
+    var replyKind: String
+    var kindLabel: String
+    var notes: String
+    var canBell: Bool
     var journal: String
     var journalId: String
     var titles: String
@@ -451,6 +461,9 @@ struct Insights: Decodable {
     var answered: [BarRow]
     var buckets: [BarRow]
     var counts: String
+    var kinds: [BarRow]
+    var kindsHint: String
+    var again: [AgainRow]
 }
 
 struct Tile: Decodable, Hashable {
@@ -524,6 +537,9 @@ struct SendHelp: Decodable {
     var simultaneous: Bool
     var noSim: Bool
     var whyText: String
+    var again: Bool
+    var againText: String
+    var noteLinks: [NoteLink]
     var missing: String
 }
 
@@ -673,3 +689,89 @@ struct GroupForm: Encodable, Identifiable {
 }
 
 struct GroupRoute: Hashable { let id: String }
+
+// MARK: - 1.5: what kind of no, and poems kept in Obsidian
+
+struct ReplyKind: Decodable, Identifiable {
+    var key: String
+    var label: String
+    /// An encouraging one: worth a note, and worth sending there again.
+    var warm: Bool
+    /// What Pen Pal will do about it.
+    var plan: String
+    var id: String { key }
+}
+
+struct ReplyForm: Encodable {
+    var id: String
+    var kind: String
+    var notes: String?
+    var remind = false
+}
+
+struct AgainRow: Decodable, Identifiable {
+    var id: String
+    var name: String
+    var line: String
+}
+
+struct NoteLink: Decodable, Identifiable {
+    var id: String
+    var title: String
+    var link: String
+}
+
+struct VaultInfo: Decodable {
+    var vault: String
+    var folder: String
+    var linked: Int
+    var total: Int
+}
+
+struct NoteFolder: Decodable, Identifiable, Hashable {
+    var path: String
+    var count: Int
+    var id: String { path }
+}
+
+struct NoteRef: Decodable, Identifiable, Hashable {
+    var path: String
+    var title: String
+    var id: String { path }
+}
+
+struct NoteRow: Decodable, Identifiable {
+    var id: String
+    var title: String
+    /// Its note in the vault, or "" when none was found.
+    var path: String
+    /// The line count the poem has now, 0 for none.
+    var had: Int
+    var note: String
+}
+
+struct NoteModel: Decodable {
+    var folder: String
+    var folders: [NoteFolder]
+    var total: Int
+    var rows: [NoteRow]
+    var loose: [NoteRef]
+    var notes: [NoteRef]
+}
+
+struct NotesForm: Encodable {
+    struct Link: Encodable { let poemId: String; let path: String; let lines: Int? }
+    struct New: Encodable { let path: String; let lines: Int?; let status: String }
+    var vault: String
+    var folder: String
+    var links: [Link]
+    var add: [New]
+}
+
+/// What opening a note to count it gave: its lines, or what went wrong.
+enum NoteCount: Equatable {
+    case lines(Int)
+    case failed(String)
+}
+
+struct ObsidianRoute: Hashable {}
