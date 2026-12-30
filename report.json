@@ -1,0 +1,251 @@
+{
+ "checked": "2026-12-30",
+ "since": "",
+ "first": true,
+ "journals": 236,
+ "read": 217,
+ "items": [
+  {
+   "id": "bat-city-review",
+   "name": "Bat City Review",
+   "url": "https://batcityreview.submittable.com/submit",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "naugatuck-river-review",
+   "name": "Naugatuck River Review",
+   "url": "https://naugatuckriverreview.com/about/",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "pinch",
+   "name": "Pinch",
+   "url": "https://www.pinchjournal.com/submit",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "rattle",
+   "name": "Rattle",
+   "url": "https://www.rattle.com/submissions/guidelines/",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "riprap",
+   "name": "RipRap Literary Journal",
+   "url": "https://riprapliteraryjournal.submittable.com/submit",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "rust-and-moth",
+   "name": "Rust & Moth",
+   "url": "https://rustandmoth.com/submissions",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "sinister-wisdom",
+   "name": "Sinister Wisdom",
+   "url": "https://www.sinisterwisdom.org/node/15",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  },
+  {
+   "id": "unsplendid",
+   "name": "Unsplendid",
+   "url": "https://unsplendid.submittable.com/submit",
+   "changes": [
+    {
+     "kind": "closing",
+     "what": "Its guidelines page is gone (HTTP 404)."
+    }
+   ]
+  }
+ ],
+ "unread": [
+  {
+   "id": "bat-city-review",
+   "name": "Bat City Review",
+   "url": "https://batcityreview.submittable.com/submit",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "chestnut-review",
+   "name": "Chestnut Review",
+   "url": "https://chestnutreview.com/submissions/",
+   "why": "asks not to be read by programs",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "denver-quarterly",
+   "name": "Denver Quarterly",
+   "url": "https://liberalarts.du.edu/english/journals-initiatives/denver-quarterly/about",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "granta",
+   "name": "Granta",
+   "url": "https://granta.com/submissions/",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "hudson-review",
+   "name": "The Hudson Review",
+   "url": "https://hudsonreview.com/about-us/submission-guidelines/",
+   "why": "HTTP 429",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "michigan-quarterly-review",
+   "name": "Michigan Quarterly Review",
+   "url": "https://sites.lsa.umich.edu/mqr/submit/",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "mid-american-review",
+   "name": "Mid-American Review",
+   "url": "https://casit.bgsu.edu/midamericanreview/submissions/",
+   "why": "took too long to answer",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "naugatuck-river-review",
+   "name": "Naugatuck River Review",
+   "url": "https://naugatuckriverreview.com/about/",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "pinch",
+   "name": "Pinch",
+   "url": "https://www.pinchjournal.com/submit",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "rattle",
+   "name": "Rattle",
+   "url": "https://www.rattle.com/submissions/guidelines/",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "riprap",
+   "name": "RipRap Literary Journal",
+   "url": "https://riprapliteraryjournal.submittable.com/submit",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "rust-and-moth",
+   "name": "Rust & Moth",
+   "url": "https://rustandmoth.com/submissions",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "sinister-wisdom",
+   "name": "Sinister Wisdom",
+   "url": "https://www.sinisterwisdom.org/node/15",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "the-sun",
+   "name": "The Sun",
+   "url": "https://thesunmagazine.org/submit/essays-fiction-poetry",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "terrain-org",
+   "name": "Terrain.org",
+   "url": "https://www.terrain.org/submit/regular-submission-guidelines/",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "uncanny",
+   "name": "Uncanny Magazine",
+   "url": "https://www.uncannymagazine.com/submissions/",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "unsplendid",
+   "name": "Unsplendid",
+   "url": "https://unsplendid.submittable.com/submit",
+   "why": "HTTP 404",
+   "misses": 1,
+   "gone": true
+  },
+  {
+   "id": "yale-review",
+   "name": "The Yale Review",
+   "url": "https://yalereview.org/about/submissions",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  },
+  {
+   "id": "only-poems",
+   "name": "ONLY POEMS",
+   "url": "https://onlypoems.net/submit",
+   "why": "HTTP 403",
+   "misses": 1,
+   "gone": false
+  }
+ ]
+}
