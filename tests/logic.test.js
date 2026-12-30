@@ -187,7 +187,7 @@ test('CSV output, quoting, and formula guard', () => {
   L.setSubmissionStatus(d, 's1', 'rejected', '2026-10-11');
   const csv = L.toCSV(d);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'Date sent,Journal,Poems,Status,Accepted poems,Response date,Days to response,Fee paid,Notes');
+  assert.equal(lines[0], 'Date sent,Journal,Poems,Status,Kind of reply,Accepted poems,Response date,Days to response,Fee paid,Notes');
   assert.ok(csv.includes('"said ""maybe"", then\nsilence"'));
   assert.ok(csv.includes("\"'=HYPERLINK(\"\"http://x\"\")\""));
   assert.ok(csv.includes('Salt Line; Wet Season'));
@@ -1638,8 +1638,10 @@ test('2.8 letter: the editor by name, and why this journal only when asked', () 
   assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /“Snow\.”\n\nI loved the ferry poem in issue 9\./);
   L.saveKit(d, { letter: 'Hi {journal}.\nHere: {titles}.\nBye {name}' });
   assert.match(L.buildLetter(d, j, {}, ['a'], { why: true }).body, /^Hi X\.\nHere: “Snow\.”\n\nI loved the ferry poem/);
-  // The letter 2.7 shipped counts as untouched, so it picks up the new greeting.
-  assert.equal(L.normalizeKit({ letter: L.DEFAULT_LETTER.replace('{editors}', 'Editors of {journal}').replace('{why}\n\n', '') }).letter, '');
+  // The letters 2.7 and 2.8 came with count as untouched, so they pick up what is new in it.
+  const end = '{simultaneous}\n\n{bio}\n\nThank you for your time and for reading my work.\n\n{name}\n{email}\n{handles}';
+  assert.equal(L.normalizeKit({ letter: 'Dear Editors of {journal},\n\nPlease consider {poems} for publication: {titles}.\n\n' + end }).letter, '');
+  assert.equal(L.normalizeKit({ letter: 'Dear {editors},\n\nPlease consider {poems} for publication: {titles}.\n\n{why}\n\n' + end }).letter, '');
 });
 
 test('2.8 season and length: which issue a period reads for, and what is over a limit', () => {
@@ -1684,4 +1686,138 @@ test('2.8 groups: saved by id, reported everywhere, cleaned up with a deleted po
   L.removeGroup(d, id);
   assert.equal(d.groups.length, 0);
   assert.deepEqual(L.normalize({}).groups, []); // files from before groups
+});
+
+// ---------- 2.9: what kind of no ----------
+const WARM = () => {
+  const d = L.emptyData();
+  d.poems = [{ id: 'a', title: 'Snow', status: 'ready' }, { id: 'b', title: 'Porch', status: 'ready' }].map(L.normalizePoem);
+  d.journals = [
+    { id: 'yearly', name: 'Yearly', opens: '2026-02-01', closes: '2026-03-31', repeat: 'yearly' },
+    { id: 'always', name: 'Always', alwaysOpen: true },
+    { id: 'nodates', name: 'No Dates' },
+    { id: 'plain', name: 'Plain', alwaysOpen: true },
+  ].map(L.normalizeJournal);
+  let n = 0;
+  d.log = (j, sent, date, kind, status) => { const s = L.normalizeSubmission({ id: 's' + (++n), journalId: j, poemIds: ['a'], sentDate: sent }); d.submissions.push(s); if (date) L.setSubmissionStatus(d, s.id, status || 'rejected', date, kind); return s; };
+  return d;
+};
+
+test('2.9 the kind of no is kept with a rejection and nothing else', () => {
+  const d = WARM();
+  const s = d.log('always', '2026-03-01', '2026-04-01', 'personal');
+  assert.equal(s.replyKind, 'personal');
+  assert.equal(L.normalize(JSON.parse(JSON.stringify(d))).submissions[0].replyKind, 'personal');
+  L.setSubmissionStatus(d, s.id, 'pending');
+  assert.equal(s.replyKind, '');
+  L.setSubmissionStatus(d, s.id, 'rejected', '2026-04-01', 'nonsense');
+  assert.equal(s.replyKind, '');
+  L.setSubmissionStatus(d, s.id, 'rejected', '2026-04-01', 'invited');
+  L.acceptSubmission(d, s.id, [], '2026-04-02');
+  assert.equal(s.replyKind, '');
+  assert.equal(L.normalizeSubmission({ status: 'pending', replyKind: 'form' }).replyKind, '');
+  assert.deepEqual(L.REPLY_KINDS.map((k) => k[0]), ['form', 'personal', 'invited']);
+});
+
+test('2.9 an encouraging no counts until you send there again', () => {
+  const d = WARM();
+  assert.equal(L.encouragement(d, 'always'), null);
+  d.log('always', '2026-01-01', '2026-02-01', 'form');
+  assert.equal(L.encouragement(d, 'always'), null);
+  d.log('always', '2026-03-01', '2026-04-10', 'invited');
+  const w = L.encouragement(d, 'always');
+  assert.deepEqual([w.kind, w.date, w.used], ['invited', '2026-04-10', false]);
+  assert.equal(L.warmText(w), 'asked to see more in April 2026');
+  const again = d.log('always', '2026-06-01');
+  assert.equal(L.encouragement(d, 'always').used, true);
+  L.setSubmissionStatus(d, again.id, 'rejected', '2026-07-01', 'form');
+  assert.equal(L.encouragement(d, 'always').used, true, 'a form letter after that does not bring it back');
+  L.setSubmissionStatus(d, again.id, 'rejected', '2026-07-01', 'personal');
+  assert.deepEqual([L.encouragement(d, 'always').kind, L.encouragement(d, 'always').used], ['personal', false]);
+});
+
+test('2.9 when to send again: their next reading period, or after a decent wait', () => {
+  const d = WARM();
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.log('always', '2026-02-05', '2026-03-01', 'personal');
+  d.log('nodates', '2026-02-05', '2026-03-01', 'invited');
+  d.log('plain', '2026-02-05', '2026-03-01', 'form');
+  const due = (t) => L.encouragers(d, t).filter((x) => x.due).map((x) => x.journal.id);
+  assert.deepEqual(due('2026-03-15'), [], 'still the period they answered in');
+  assert.deepEqual(due('2026-04-02'), ['nodates'], 'asked for more, a month on, dates not known');
+  assert.deepEqual(due('2026-06-15'), ['nodates', 'always']);
+  assert.deepEqual(due('2027-02-02'), ['yearly', 'nodates', 'always'], 'the next period has opened');
+  const y = L.encouragers(d, '2027-02-02')[0];
+  assert.deepEqual([y.open, y.closes, y.unknown], [true, '2027-03-31', false]);
+  assert.equal(L.encouragers(d, '2027-02-02').find((x) => x.journal.id === 'nodates').unknown, true);
+  L.snoozeEncouragement(d, y.sub.id, '2027-02-02', 60);
+  assert.ok(!due('2027-02-03').includes('yearly'));
+  d.log('always', '2027-01-10');
+  assert.ok(!due('2027-02-03').includes('always'), 'sent there again');
+  // Dates that passed and do not repeat are the same as no dates
+  Object.assign(d.journals[0], { repeat: 'none' });
+  assert.equal(L.encouragers(d, '2028-01-01').find((x) => x.journal.id === 'yearly').unknown, true);
+});
+
+test('2.9 the reminder, the plan and the poem matches all say so', () => {
+  const d = WARM();
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.journals[0].notify = true;
+  const a = L.windowAlerts(d, '2027-01-30')[0];
+  assert.match(a.body, /^They asked to see more in March 2026\. Reading period Feb 1 to Mar 31\./);
+  d.log('always', '2026-02-05', '2026-05-01', 'personal');
+  const p = L.planMonth(d, null, { month: '2027-02', count: 3, perPacket: 1, poemIds: ['b'] }, '2027-02-01');
+  const by = (n) => p.picks.find((x) => x.name === n);
+  assert.match(by('Yearly').reasons.join('; '), /^asked to see more in March 2026/);
+  assert.match(by('Always').reasons.join('; '), /^sent a personal note in May 2026/);
+  const m = L.poemMatches(d, null, 'b', '2027-02-02').items;
+  assert.ok(m.find((x) => x.name === 'Yearly').notes.includes('They asked to see more in March 2026.'));
+  assert.ok(!m.find((x) => x.name === 'Plain').notes.some((n) => /asked|note/.test(n)));
+});
+
+test('2.9 the letter thanks them: on its own when they asked for more, on request for a note', () => {
+  const d = WARM();
+  L.saveKit(d, { name: 'C', bio: 'A bio.', email: 'c@x.org' });
+  const j = d.journals[1];
+  d.log('always', '2026-02-05', '2026-05-01', 'invited');
+  const l = L.buildLetter(d, j, {}, ['b'], {});
+  assert.match(l.body, /^Dear Editors of Always,\n\nThank you for inviting me to send more work after my February 2026 submission\.\n\nPlease consider/);
+  assert.equal(l.again, true);
+  const off = L.buildLetter(d, j, {}, ['b'], { again: false });
+  assert.doesNotMatch(off.body, /inviting/);
+  assert.doesNotMatch(off.body, /\n\n\n/);
+  assert.match(off.againText, /inviting/, 'still offered');
+  L.setSubmissionStatus(d, d.submissions[0].id, 'rejected', '2026-05-01', 'personal');
+  assert.doesNotMatch(L.buildLetter(d, j, {}, ['b'], {}).body, /kind note/);
+  assert.match(L.buildLetter(d, j, {}, ['b'], { again: true }).body, /Thank you for your kind note about my February 2026 submission\./);
+  // In a letter of his own from before this: right after the greeting.
+  L.saveKit(d, { letter: 'Hi {editors},\n\nHere are {titles}.' });
+  assert.match(L.buildLetter(d, j, {}, ['b'], { again: true }).body, /^Hi Editors of Always,\n\nThank you for your kind note[^\n]*\n\nHere are/);
+  // Nothing to say to a journal that sent a form letter, or once you have sent there again.
+  assert.equal(L.buildLetter(d, d.journals[3], {}, ['b'], { again: true }).againText, '');
+  d.log('always', '2026-06-01');
+  assert.equal(L.buildLetter(d, j, {}, ['b'], { again: true }).againText, '');
+});
+
+test('2.9 counts, the spreadsheet, and importing the kind of no', () => {
+  const d = WARM();
+  d.log('always', '2026-01-01', '2026-02-01', 'form');
+  d.log('always', '2026-02-02', '2026-03-01', 'personal');
+  d.log('yearly', '2026-02-05', '2026-03-01', 'invited');
+  d.log('plain', '2026-02-05', '2026-03-01');
+  assert.deepEqual(L.stats(d).replyKinds, { form: 1, personal: 1, invited: 1, unknown: 1 });
+  assert.equal(L.journalStats(d).find((r) => r.name === 'Always').warm, 1);
+  const csv = L.toCSV(d);
+  assert.match(csv, /rejected,Asked to see more,/);
+  const parsed = L.parseCSV(csv);
+  assert.equal(L.guessSubMapping(parsed.headers)[4], 'replyKind');
+  const fresh = L.emptyData();
+  L.applySubImport(fresh, L.buildSubImport(parsed, L.guessSubMapping(parsed.headers), fresh, '2026-04-01'));
+  assert.deepEqual(L.stats(fresh).replyKinds, { form: 1, personal: 1, invited: 1, unknown: 1 }, 'it comes back in as it went out');
+  const kind = (t) => { const s = L.parseSubStatus(t); return s.status + ':' + (s.kind || ''); };
+  assert.equal(kind('Rejection (Personal)'), 'rejected:personal');
+  assert.equal(kind('Form rejection'), 'rejected:form');
+  assert.equal(kind('Rejected, invited to resubmit'), 'rejected:invited');
+  assert.equal(kind('Higher-tier rejection'), 'rejected:personal');
+  assert.equal(kind('Rejected'), 'rejected:');
 });
