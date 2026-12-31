@@ -495,8 +495,26 @@
     if (f.stages) DOC.settings.poemFolders = L.normalizePoemFolders(Object.assign({}, DOC.settings.poemFolders, f.stages));
     const r = L.applyNotes(DOC, f.links, f.add);
     L.saveVault(DOC, { vault: f.vault, folder: f.folder });
+    if (f.seen) L.markNotesSeen(DOC, f.seen);
     return [r.linked ? r.linked + ' linked' : '', r.counted ? plural(r.counted, 'line count') + ' updated' : '', r.added ? plural(r.added, 'poem') + ' added' : '', r.moved ? r.moved + ' changed between draft and ready' : ''].filter(Boolean).join(', ');
   };
+
+  // The Word files for a submission. texts: { poemId: note text }, read by Swift for this and then dropped.
+  PP.packet = (json, textsJSON) => {
+    const f = JSON.parse(json);
+    const j = L.journalById(DOC, f.journalId);
+    if (!j) return out(null);
+    const k = L.buildPacket(DOC, j, L.rulesFor(j, L.dirEntryFor(DIR, j)), f.poemIds, JSON.parse(textsJSON), { header: f.header, numbers: f.numbers, letter: f.letter });
+    const st = k.style;
+    return out({ files: k.files.map((x) => ({ name: x.name, data: L.docxBase64(k, x) })), pages: k.pages, blind: st.blind, header: st.header, numbers: st.numbers, text: k.paste ? L.packetText(k) : '',
+      line: [st.font, st.size + ' pt', st.spacing === '1.5' ? '1.5 spacing' : st.spacing + ' spaced', 'about ' + plural(k.pages, 'page')].join(', '),
+      warn: k.missing.map((m) => '\u201c' + m.title + '\u201d ' + m.why + ', so it is not in the file.').concat(k.warn) });
+  };
+  PP.packetNotes = (idsJSON) => out(JSON.parse(idsJSON).map((id) => L.poemById(DOC, id)).filter((p) => p && p.obsidian).map((p) => ({ id: p.id, path: p.obsidian })));
+  // Names only: which linked notes moved, and which are new or lost.
+  PP.vaultNews = (pathsJSON) => out(L.vaultNews(DOC, JSON.parse(pathsJSON)));
+  PP.followNotes = (pathsJSON) => L.followNotes(DOC, L.vaultNews(DOC, JSON.parse(pathsJSON)).moved);
+  PP.notesSeen = (pathsJSON) => { L.markNotesSeen(DOC, JSON.parse(pathsJSON)); return true; };
 
   // ---------- groups: a few poems sent out together ----------
   PP.groups = (today) => out(DOC.groups.map((g) => {

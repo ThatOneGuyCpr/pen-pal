@@ -454,3 +454,9 @@ textarea.letter { font: 400 14px/1.55 var(--sans); margin-bottom: 10px; }
 
 .partrow th { padding-top: 22px; text-align: left; font-size: 14px; text-transform: none; letter-spacing: 0; }
 .stagefolders { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 14px; margin: 0 0 6px; }
+.packetview { max-height: 340px; overflow: auto; padding: 14px 18px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: #111; font: 15px/1.35 "Times New Roman", serif; white-space: pre-wrap; }
+.packetview h4 { font: bold 15px/1.35 "Times New Roman", serif; margin: 22px 0 18px; }
+.packetview h4:first-child { margin-top: 0; }
+.packetview div { padding-left: 1.6em; text-indent: -1.6em; }
+.packetview .b { font-weight: bold; }
+.packetwarn { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--red, #b3322c); font-size: 14px; }

@@ -252,6 +252,7 @@
       plan: normalizePlanPrefs(s.plan),
       obsidian: normalizeVault(s.obsidian),
       poemFolders: normalizePoemFolders(s.poemFolders),
+      seenNotes: normalizeSeen(s.seenNotes),
     }, s);
   }
 
@@ -1454,24 +1455,43 @@
   const ASIDE = '(?:notes?|drafts?|old drafts?|earlier drafts?|versions?|ideas?|revisions?|feedback|comments?|submissions?|submitted(?: to)?|sent to|status|sources?|tags?|links?|to ?do|metadata|publication|published(?: in)?)';
   const ASIDE_HEADING = new RegExp('^' + ASIDE + '\\b', 'i');
   const ASIDE_LABEL = new RegExp('^' + ASIDE + '\\s*:', 'i');
-  function countLines(text, title) {
+  // Walks a note and hands back only the poem: { kind: 'line' | 'gap' | 'head' | 'rule', text }.
+  // Lines keep the spaces they start with; those are part of the poem.
+  function poemParts(text, title) {
     const body = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
       .replace(/^\s*---\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/, '') // properties
-      .replace(/%%[\s\S]*?%%/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<br\s*\/?>/gi, '\n');
+      .replace(/^[ \t]*(?:%%[\s\S]*?%%|<!--[\s\S]*?-->)[ \t]*\n/gm, '') // a comment on lines of its own leaves no gap
+      .replace(/%%[\s\S]*?%%/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<br\s*\/?>\n?/gi, '\n');
     const plain = (t) => t.replace(/^[*_~=`]+|[*_~=`]+$/g, '').trim();
     const key = titleKey(title);
-    let lines = 0, stanzas = 0, gap = true, callout = false;
+    const out = [];
+    let lines = 0, callout = false;
     for (const raw of body.split('\n')) {
       let t = raw.trim();
       if (/^>\s*\[![\w-]+\]/.test(t)) { callout = true; continue; } // a callout box is a note about the poem
       if (callout) { if (t.startsWith('>')) continue; callout = false; }
+      const keep = /^\s*>/.test(raw) ? raw.replace(/^\s*(?:>[ ]?)+/, '') : raw;
       t = t.replace(/^(?:>\s*)+/, '').trim();
-      if (!t || /^```/.test(t) || /^(?:-{3,}|\*{3,}|_{3,})$/.test(t)) { gap = true; continue; }
+      if (!t || /^```/.test(t)) { out.push({ kind: 'gap', text: '' }); continue; }
+      if (/^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(t)) { out.push({ kind: 'rule', text: '* * *' }); continue; }
       const h = t.match(/^#{1,6}\s+(.*)$/);
-      if (h) { if (lines && ASIDE_HEADING.test(plain(h[1]))) break; gap = true; continue; }
+      if (h) {
+        if (lines && ASIDE_HEADING.test(plain(h[1]))) break;
+        out.push(titleKey(plain(h[1])) === key || ASIDE_HEADING.test(plain(h[1])) ? { kind: 'gap', text: '' } : { kind: 'head', text: h[1] });
+        continue;
+      }
       if (/^(?:#[\p{L}\p{N}_/-]+[\s,]*)+$/u.test(t) || /^(?:!?\[\[[^\]]*\]\][\s,.|\u00b7]*)+$/.test(t)) continue; // tags, links
       if (!lines && ((key && titleKey(plain(t)) === key) || /^by\s+\p{Lu}/u.test(plain(t)))) continue; // the title again, or a byline
       if (ASIDE_LABEL.test(plain(t).replace(/[*_]+/g, ''))) { if (lines) break; continue; }
+      lines++;
+      out.push({ kind: 'line', text: keep.replace(/\s+$/, '').replace(/\\$/, '') });
+    }
+    return out;
+  }
+  function countLines(text, title) {
+    let lines = 0, stanzas = 0, gap = true;
+    for (const x of poemParts(text, title)) {
+      if (x.kind !== 'line') { gap = true; continue; }
       lines++;
       if (gap) { stanzas++; gap = false; }
     }
@@ -1516,6 +1536,7 @@
     return arr(folders).filter((f) => f.path.toLowerCase().startsWith(at) && !f.path.slice(at.length).includes('/'))
       .map((f) => ({ path: f.path, name: f.path.slice(at.length), count: f.count, stage: folderStage(data, f.path) || 'none' }));
   }
+  const normalizeSeen = (v) => Array.from(new Set(arr(v).map(vaultPath).filter(Boolean))).slice(-1000);
   // What a poem's note says its status should become, or ''. A poem that is out or published is left alone.
   function stageChange(data, poem, path) {
     const stage = path ? noteStage(data, path) : '', now = poemState(data, poem);
@@ -1542,6 +1563,42 @@
     const loose = here.filter((n) => !used.has(n.path) && !titles.has(titleKey(n.title))).sort((a, b) => a.title.localeCompare(b.title));
     for (const n of loose) n.stage = data.settings ? noteStage(data, n.path) : '';
     return { rows, loose, notes: here };
+  }
+  // What changed in the vault since you last matched. paths: every note there now.
+  // moved: a linked note that is somewhere else now. Its poem follows it, and turns ready or draft only when the note
+  // crossed between a finished and a working folder, so a status you set by hand is not fought over.
+  // fresh: notes in the poems folder with no poem here. lost: a linked note that cannot be found. Both only until you have seen them.
+  function vaultNews(data, paths) {
+    const v = normalizeVault(data.settings.obsidian), seen = new Set(data.settings.seenNotes);
+    const none = { moved: [], fresh: [], lost: [] };
+    if (!arr(paths).length || !data.poems.some((p) => p.obsidian)) return none;
+    const m = matchNotes(data, paths.map((path) => ({ path })), v.folder);
+    const news = { moved: [], fresh: v.folder ? m.loose.filter((n) => !seen.has(n.path)).map((n) => ({ path: n.path, title: n.title, stage: n.stage })) : [], lost: [] };
+    for (const r of m.rows) {
+      if (!r.missing) continue;
+      if (!r.path) { if (!seen.has(r.poem.obsidian)) news.lost.push({ id: r.poem.id, title: r.poem.title, path: r.poem.obsidian }); continue; }
+      const crossed = noteStage(data, r.poem.obsidian) !== noteStage(data, r.path);
+      news.moved.push({ id: r.poem.id, title: r.poem.title, path: r.path, status: crossed ? stageChange(data, r.poem, r.path) : '' });
+    }
+    return news;
+  }
+  // Follows the moved notes. Returns a sentence to show, or ''.
+  function followNotes(data, moved) {
+    const by = { ready: [], draft: [], '': [] };
+    for (const x of arr(moved)) {
+      const p = poemById(data, x.id);
+      if (!p) continue;
+      p.obsidian = vaultPath(x.path);
+      if (x.status) p.status = x.status;
+      by[x.status || ''].push(p.title);
+    }
+    const list = (t) => (t.length > 3 ? t.length + ' poems' : titleList(t));
+    return [by.ready.length ? list(by.ready) + ' moved to your finished folder, now ready to send.' : '', by.draft.length ? list(by.draft) + ' moved back to your working folder, now draft.' : '',
+      by[''].length && !by.ready.length && !by.draft.length ? 'Found ' + list(by['']) + ' in a new place and kept the link.' : ''].filter(Boolean).join(' ');
+  }
+  // "Not now" on new or lost notes: do not bring these ones up again.
+  function markNotesSeen(data, paths) {
+    data.settings.seenNotes = normalizeSeen(arr(data.settings.seenNotes).concat(arr(paths)));
   }
   // links: [{ poemId, path, lines }]; add: [{ path, lines, status }]. A blank path unlinks. Lines are only filled in when counted.
   function applyNotes(data, links, add) {
@@ -1929,6 +1986,184 @@
     if (r.other) add('other', 'do', r.other);
     return { items, known, rules: r };
   }
+
+  // ---------- the packet: a Word file of the picked poems, in the journal's format ----------
+  // The poems come from their Obsidian notes, pass through here into the file, and are not kept.
+
+  // Obsidian's marks become real bold and italics. Anything that is not a pair of marks stays as typed.
+  function inlineRuns(text) {
+    const t = String(text).replace(/&nbsp;/g, '\u00a0').replace(/&emsp;/g, '\u2003').replace(/&ensp;/g, '\u2002').replace(/\t/g, '        ')
+      .replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\[([^\]]+)\]\((?:https?:|obsidian:)[^)]*\)/g, '$1')
+      .replace(/==(?=\S)(.+?)==/g, '$1').replace(/~~(?=\S)(.+?)~~/g, '$1').replace(/\[\^[^\]]+\]/g, '');
+    const out = [];
+    const put = (text, b, i) => {
+      if (!text) return;
+      const last = out[out.length - 1];
+      if (last && last.b === b && last.i === i) last.text += text; else out.push({ text, b, i });
+    };
+    const walk = (part, b, i) => {
+      const m = /\\([*_~`=#>\\[\]-])|(\*\*\*|\*\*|__|\*|_)(?=\S)((?:\\.|(?!\2).)*?[^\s\\])\2/.exec(part);
+      if (!m) return put(part, b, i);
+      const at = m.index, mark = m[2];
+      if (m[1]) { put(part.slice(0, at) + m[1], b, i); return walk(part.slice(at + 2), b, i); }
+      const end = at + m[0].length;
+      // An underscore inside a word is just an underscore.
+      if (mark[0] === '_' && (/[\p{L}\p{N}]$/u.test(part.slice(0, at)) || /^[\p{L}\p{N}]/u.test(part.slice(end)))) { put(part.slice(0, at + mark.length), b, i); return walk(part.slice(at + mark.length), b, i); }
+      put(part.slice(0, at), b, i);
+      walk(m[3], b || mark.length >= 2, i || mark.length !== 2);
+      walk(part.slice(end), b, i);
+    };
+    walk(t, false, false);
+    return out;
+  }
+  // A note's poem as rows ready to lay out. Blank rows are stanza breaks; none at either end.
+  function poemBody(text, title) {
+    const rows = [];
+    for (const x of poemParts(text, title)) {
+      if (x.kind === 'gap') { if (rows.length && rows[rows.length - 1].kind !== 'gap') rows.push({ kind: 'gap', runs: [] }); continue; }
+      rows.push({ kind: x.kind, runs: x.kind === 'rule' ? [{ text: x.text, b: false, i: false }] : inlineRuns(x.text) });
+    }
+    const trim = (at) => { while (rows.length && ['gap', 'rule'].includes(rows[at()].kind)) rows.splice(at(), 1); };
+    trim(() => 0); trim(() => rows.length - 1);
+    return { rows, lines: rows.filter((r) => r.kind === 'line').length };
+  }
+  const rowText = (r) => r.runs.map((x) => x.text).join('');
+
+  // How the file should look for this journal, with the usual practice where they do not say.
+  function packetStyle(rules, opts) {
+    const r = normalizeRules(rules), o = opts || {};
+    const sizes = (r.size.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((n) => n >= 8 && n <= 24);
+    const blind = r.blind === 'yes';
+    return {
+      font: r.font || 'Times New Roman', size: !sizes.length || sizes.includes(12) ? 12 : sizes[0], spacing: r.spacing || 'single', blind,
+      header: blind ? false : typeof o.header === 'boolean' ? o.header : true,
+      numbers: typeof o.numbers === 'boolean' ? o.numbers : true,
+      letter: r.letterIn === 'document' && !blind,
+    };
+  }
+  // Roughly how many pages a poem fills. Word decides in the end; this is for spotting trouble early.
+  function pagesOf(body, style) {
+    const perPage = Math.floor(648 / (style.size * 1.15 * ({ single: 1, 1.5: 1.5, double: 2 })[style.spacing]));
+    const wide = Math.floor(468 / (style.size * 0.42));
+    const rows = 2 + body.rows.reduce((t, r) => t + Math.max(1, Math.ceil(rowText(r).length / wide)), 0);
+    return Math.max(1, Math.ceil(rows / perPage));
+  }
+
+  // texts: { poemId: the note's text } for the notes that opened. Returns the files to make, and anything to fix first.
+  // files: [{ name, poems: [{ id, title, body }] }]. letter: the cover letter, for the few who want it on page one.
+  function buildPacket(data, journal, rules, poemIds, texts, opts) {
+    const r = normalizeRules(rules), style = packetStyle(r, opts), kit = normalizeKit(data.settings.kit);
+    const poems = [], missing = [], warn = [];
+    for (const id of arr(poemIds)) {
+      const p = poemById(data, id);
+      if (!p) continue;
+      const t = texts && typeof texts[id] === 'string' ? texts[id] : null;
+      const body = t === null ? null : poemBody(t, p.title);
+      if (!body || !body.lines) { missing.push({ id, title: p.title, why: !p.obsidian ? 'has no note linked yet' : t === null ? 'has a note that would not open' : 'has a note with no lines of a poem in it' }); continue; }
+      const pages = pagesOf(body, style);
+      poems.push({ id, title: p.title, body, pages });
+      const named = '\u201c' + p.title + '\u201d';
+      if (r.maxLines && body.lines > r.maxLines) warn.push(named + ' is ' + body.lines + ' lines, and they take ' + r.maxLines + '.');
+      if (r.pagesPerPoem && pages > r.pagesPerPoem) warn.push(named + ' comes to about ' + pages + ' pages, and they take ' + r.pagesPerPoem + ' a poem.');
+      if (body.rows.some((x) => x.kind === 'head')) warn.push(named + ' has a heading inside it. It is in the file as a section title.');
+      if (style.blind && kit.name && titleKey(body.rows.map(rowText).join(' ')).includes(titleKey(kit.name))) warn.push(named + ' has your name in it, and they read blind.');
+    }
+    const pages = poems.reduce((t, p) => t + p.pages, 0);
+    if (r.maxPages && pages > r.maxPages) warn.push('This comes to about ' + pages + ' pages, and they take ' + r.maxPages + '.');
+    if (r.types.length && !r.types.includes('docx')) warn.push('They take ' + r.types.map((t) => '.' + t).join(' or ') + ', not .docx. Open the file in Word and use Save As to change it.');
+    if (style.header && !kit.name) warn.push('Your name is not in the submission kit yet, so the header is empty.');
+    const usual = fileNames(data, r, poems.map((p) => p.id)).map((n) => n.replace(/\.\w+$/, '.docx'));
+    const one = r.files !== 'each' && r.files !== 'separate';
+    const used = new Set();
+    const unique = (n) => { let x = n, k = 2; while (used.has(x.toLowerCase())) x = n.replace(/\.docx$/, ' ' + k++ + '.docx'); used.add(x.toLowerCase()); return x; };
+    const files = !poems.length ? [] : one ? [{ name: usual[0] || 'Poems.docx', poems }] : poems.map((p, i) => ({ name: unique(usual[i]), poems: [p] }));
+    return { style, files, poems, missing, warn, pages, paste: r.files === 'body', name: kit.name, email: kit.email, letter: style.letter ? String((opts && opts.letter) || '') : '' };
+  }
+  // The poems as plain text, for journals that want them in the email itself.
+  const packetText = (packet) => packet.poems.map((p) => p.title + '\n\n' + p.body.rows.map(rowText).join('\n')).join('\n\n\n');
+
+  // --- the .docx itself: a zip of a few XML files, written here so both apps make the same one
+  const xml = (t) => String(t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function utf8(t) {
+    const s = unescape(encodeURIComponent(String(t).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, '$1\ufffd')));
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  let crcTable = null;
+  function crc32(bytes) {
+    if (!crcTable) crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function zipStore(entries) {
+    const parts = [], central = [];
+    let at = 0;
+    const num = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * i)) & 255);
+    for (const [name, text] of entries) {
+      const n = utf8(name), body = utf8(text), crc = crc32(body);
+      const meta = [].concat(num(20, 2), num(0x0800, 2), num(0, 2), num(0, 2), num(0x21, 2), num(crc, 4), num(body.length, 4), num(body.length, 4), num(n.length, 2), num(0, 2));
+      parts.push(Uint8Array.from([0x50, 0x4b, 3, 4].concat(meta)), n, body);
+      central.push(Uint8Array.from([0x50, 0x4b, 1, 2].concat(num(20, 2), meta, num(0, 2), num(0, 2), num(0, 2), num(0, 4), num(at, 4))), n);
+      at += 30 + n.length + body.length;
+    }
+    const size = central.reduce((t, x) => t + x.length, 0);
+    const all = parts.concat(central, [Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0].concat(num(entries.length, 2), num(entries.length, 2), num(size, 4), num(at, 4), num(0, 2)))]);
+    const out = new Uint8Array(at + size + 22);
+    let o = 0;
+    for (const x of all) { out.set(x, o); o += x.length; }
+    return out;
+  }
+  function base64(bytes) {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const out = [];
+    for (let i = 0; i < bytes.length; i += 3) {
+      const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
+      out.push(A[a >> 2] + A[((a & 3) << 4) | ((b || 0) >> 4)] + (b === undefined ? '=' : A[((b & 15) << 2) | ((c || 0) >> 6)]) + (c === undefined ? '=' : A[c & 63]));
+    }
+    return out.join('');
+  }
+  function docxBytes(packet, file) {
+    const st = packet.style, W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', R = 'http://schemas.openxmlformats.org/officeDocument/2006';
+    const run = (x) => '<w:r>' + (x.b || x.i ? '<w:rPr>' + (x.b ? '<w:b/>' : '') + (x.i ? '<w:i/>' : '') + '</w:rPr>' : '') + '<w:t xml:space="preserve">' + xml(x.text) + '</w:t></w:r>';
+    const para = (runs, props) => '<w:p>' + (props ? '<w:pPr>' + props + '</w:pPr>' : '') + runs.map(run).join('') + '</w:p>';
+    const out = [];
+    if (packet.letter) packet.letter.split('\n').forEach((l) => out.push(para(l ? [{ text: l }] : [])));
+    file.poems.forEach((p, k) => {
+      const fresh = k > 0 || packet.letter; // every poem starts its own page
+      out.push(para([{ text: p.title, b: true }], '<w:pStyle w:val="PoemTitle"/>' + (fresh ? '<w:pageBreakBefore/>' : '')), para([], '<w:keepNext/>'));
+      p.body.rows.forEach((r, i) => {
+        // A short stanza stays on one page. A line too long for the page wraps with an indent, so it reads as one line.
+        let a = i, b = i;
+        while (a > 0 && p.body.rows[a - 1].kind === 'line') a--;
+        while (b < p.body.rows.length - 1 && p.body.rows[b + 1].kind === 'line') b++;
+        const hold = r.kind === 'head' || (r.kind === 'line' && b - a < 10 && i < b);
+        out.push(para(r.kind === 'head' ? r.runs.map((x) => Object.assign({}, x, { b: true })) : r.runs, r.kind === 'gap' ? '' : (hold ? '<w:keepNext/>' : '') + (r.kind === 'line' ? '<w:ind w:left="360" w:hanging="360"/>' : '')));
+      });
+    });
+    const half = Math.round(st.size * 2), line = { single: 240, 1.5: 360, double: 480 }[st.spacing];
+    const who = st.header ? [packet.name, packet.email].filter(Boolean) : [];
+    const refs = (who.length ? '<w:headerReference w:type="default" r:id="rId2"/>' : '') + (st.numbers ? '<w:footerReference w:type="default" r:id="rId3"/>' : '');
+    const top = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+    const files = [
+      ['[Content_Types].xml', top + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+        [['document', 'document.main'], ['styles', 'styles']].concat(who.length ? [['header1', 'header']] : [], st.numbers ? [['footer1', 'footer']] : []).map((x) => '<Override PartName="/word/' + x[0] + '.xml" ContentType="' + type + x[1] + '+xml"/>').join('') +
+        '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>'],
+      ['_rels/.rels', top + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + R + '/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>'],
+      // Author is what Word shows as the writer, so for a journal that reads blind it stays empty.
+      ['docProps/core.xml', top + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>' + xml(st.blind ? '' : packet.name) + '</dc:creator></cp:coreProperties>'],
+      ['word/_rels/document.xml.rels', top + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + R + '/relationships/styles" Target="styles.xml"/>' + (who.length ? '<Relationship Id="rId2" Type="' + R + '/relationships/header" Target="header1.xml"/>' : '') + (st.numbers ? '<Relationship Id="rId3" Type="' + R + '/relationships/footer" Target="footer1.xml"/>' : '') + '</Relationships>'],
+      ['word/styles.xml', top + '<w:styles ' + W + '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="' + xml(st.font) + '" w:hAnsi="' + xml(st.font) + '" w:cs="' + xml(st.font) + '" w:eastAsia="' + xml(st.font) + '"/><w:sz w:val="' + half + '"/><w:szCs w:val="' + half + '"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="0" w:line="' + line + '" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="PoemTitle"><w:name w:val="Poem Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/></w:pPr></w:style></w:styles>'],
+      ['word/document.xml', top + '<w:document ' + W + ' xmlns:r="' + R + '/relationships"><w:body>' + out.join('') + '<w:sectPr>' + refs + '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>'],
+    ];
+    if (who.length) files.push(['word/header1.xml', top + '<w:hdr ' + W + '>' + who.map((t) => para([{ text: t }], '<w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="right"/>')).join('') + '</w:hdr>']);
+    if (st.numbers) files.push(['word/footer1.xml', top + '<w:ftr ' + W + '><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>']);
+    return zipStore(files);
+  }
+  const docxBase64 = (packet, file) => base64(docxBytes(packet, file));
 
   // ---------- withdrawing a poem that was taken elsewhere ----------
   // One entry per journal still holding placed poems, with the note to send.
@@ -2646,7 +2881,7 @@
     VIA, SPACINGS, FILE_RULES, LETTER_PLACES, FILE_TYPES, normalizeRules, hasRules, rulesFor, rulesInWords, limitsInWords, dirEntryFor, periodText,
     DEFAULT_LETTER, LETTER_FIELDS, normalizeKit, kitReady, saveKit, pickBio, wordCount, titleList, buildLetter, fileNames, outElsewhere, sendChecklist,
     withdrawals, withdrawNote, markWithdrawn, checkBatch, logBatch, planMonth, planDefaultMonth, normalizePlanPrefs, savePlanPrefs,
-    vaultPath, normalizeVault, saveVault, noteTitle, noteLink, countLines, folderStage, noteStage, stageFolders, stageChange, normalizePoemFolders, guessNoteFolder, matchNotes, applyNotes,
+    vaultPath, normalizeVault, saveVault, noteTitle, noteLink, countLines, poemBody, inlineRuns, packetStyle, buildPacket, packetText, docxBytes, docxBase64, vaultNews, followNotes, markNotesSeen, folderStage, noteStage, stageFolders, stageChange, normalizePoemFolders, guessNoteFolder, matchNotes, applyNotes,
     SEASONS, minPoemsFor, issueSeasons, poemFit, groupById, saveGroup, removeGroup, groupReport,
     checkSubmission, upcomingDeadlines, windowAlerts, openNow, staleSubmissions, stats,
     journalStats, responseBuckets, spend,

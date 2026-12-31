@@ -21,7 +21,7 @@ printf 'one\n' > "$VAULT/Poems/Complete/Ferry at Dusk.md"
 printf 'one\n' > "$VAULT/Poems/In Progress/Ferry at Dusk.md"
 printf 'one\ntwo\n' > "$VAULT/Poems/In Progress/Night Bus.md"
 printf 'numbers\n' > "$VAULT/Work/Budget.md"
-for screen in desk journals journal:rm send:pl poems sent settings connect budget insights editsub:s5 find filters dir:copper-nickel poem:p2 quickadd dir:whale-road-review kit plan batch withdraw letter group:g1 journaledit reply:s3 obsidian poem:p1 journal:pa send:pa; do
+for screen in desk journals journal:rm send:pl poems sent settings connect budget insights editsub:s5 find filters dir:copper-nickel poem:p2 quickadd dir:whale-road-review kit plan batch withdraw letter group:g1 journaledit reply:s3 obsidian poem:p1 journal:pa send:pa packet packetlook; do
   name=$(echo "$screen" | tr ':' '-')
   SIMCTL_CHILD_PENPAL_FOLDER="$DATA/Documents/Demo" SIMCTL_CHILD_PENPAL_VAULT="$VAULT" SIMCTL_CHILD_PENPAL_SCREEN="$screen" \
     xcrun simctl launch --terminate-running-process "$DEV" "$BID" >/dev/null

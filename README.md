@@ -66,7 +66,11 @@ If you keep your poems in Obsidian, go to **Settings**, **Obsidian** and choose 
 
 If your poems folder has folders inside it, such as Complete and In Progress, Pen Pal reads which hold finished poems and marks each poem ready or draft to match; change any it gets wrong at the top of the same screen. Poems that are out or published are left alone.
 
-Pen Pal opens a note only to count its lines. The text is counted and dropped: it isn't saved in your data, in backups or in the log. Nothing in the vault is ever changed. Which note belongs to which poem syncs with your data; each device is told once where its copy of the vault is.
+Pen Pal checks the vault when it opens and when you come back to it. A note you moved keeps its poem, and moving it between your finished and working folders changes the poem to match. New notes are pointed out on Poems.
+
+**Make the Word file**, on the send screen, puts the picked poems into a .docx in that journal's format and shows it to you before you save it. If a journal reads blind, your name stays out of the file, its name and its properties.
+
+Pen Pal opens a note only to count its lines or to make that file. The text is then dropped: it isn't saved in your data, in backups or in the log. Nothing in the vault is ever changed. Which note belongs to which poem syncs with your data; each device is told once where its copy of the vault is.
 
 ## Submission kit
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QuickLook
 
 // 1.3: the submission kit, what a journal asks for, withdrawal notes, logging several at once, and the month's plan.
 
@@ -102,6 +103,7 @@ struct SendHelpSections: View {
                     if let url = URL(string: n.link) { Button { openURL(url) } label: { Label("Open \(n.title) in Obsidian", systemImage: "arrow.up.forward.app") } }
                 }
             }
+            PacketSection(journalId: journalId, poemIds: poemIds, letter: own ?? h.letter)
             Section {
                 if !h.missing.isEmpty { Text(h.missing).font(F.sans(14)).foregroundStyle(P.ink2) }
                 Toggle("Say it is a simultaneous submission", isOn: Binding(get: { h.simultaneous }, set: { simultaneous = $0; own = nil })).tint(P.blue)
@@ -550,5 +552,87 @@ struct RulesSection: View {
     }
     private func number(_ label: String, _ value: Binding<String>) -> some View {
         LabeledContent(label) { TextField("None", text: value).multilineTextAlignment(.trailing).keyboardType(.numberPad) }
+    }
+}
+
+// MARK: - the Word file
+
+/// Puts the picked poems into a Word file in this journal's format, straight from their notes.
+struct PacketSection: View {
+    @Environment(Store.self) private var store
+    let journalId: String
+    let poemIds: [String]
+    let letter: String
+    /// The build's screenshots: "packet" makes the file, "packetlook" also opens it.
+    var demo = ""
+    @State private var texts: [String: String]?
+    @State private var packet: Packet?
+    @State private var urls: [URL] = []
+    @State private var header: Bool?
+    @State private var numbers: Bool?
+    @State private var reading = false
+    @State private var problem = ""
+    @State private var preview: URL?
+
+    var body: some View {
+        Section {
+            if store.vault == nil {
+                Text("Choose your Obsidian vault in Settings and Pen Pal can put these poems into a Word file in this journal's format.").font(F.sans(14)).foregroundStyle(P.ink2)
+            } else if poemIds.isEmpty {
+                Text("Pick the poems first.").font(F.sans(14)).foregroundStyle(P.muted)
+            } else {
+                Button { read() } label: { Label(reading ? "Reading your notes…" : packet == nil ? "Make the Word file" : "Read the notes again", systemImage: "doc.richtext") }.disabled(reading)
+            }
+            if !problem.isEmpty { Text(problem).font(F.sans(14)).foregroundStyle(P.red) }
+            if let k = packet {
+                ForEach(k.warn, id: \.self) { w in
+                    Label { Text(w).font(F.sans(14)) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(P.red) }
+                }
+                if !urls.isEmpty {
+                    if !k.blind { Toggle("Name and email on every page", isOn: Binding(get: { k.header }, set: { header = $0; build() })).tint(P.blue) }
+                    Toggle("Page numbers", isOn: Binding(get: { k.numbers }, set: { numbers = $0; build() })).tint(P.blue)
+                    ForEach(urls, id: \.self) { u in
+                        Button { preview = u } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("Look at \(u.lastPathComponent)", systemImage: "eye")
+                                Text(k.line).font(F.sans(13)).foregroundStyle(P.muted)
+                            }
+                        }
+                    }
+                    if k.numbers { Text("The preview shows the page number right under the poem. In Word it is at the bottom of the page.").font(F.sans(13)).foregroundStyle(P.muted) }
+                    ShareLink(items: urls) { Label(urls.count == 1 ? "Save or share the file" : "Save or share \(urls.count) files", systemImage: "square.and.arrow.up") }
+                    if !k.text.isEmpty { CopyButton(label: "Copy the poems", text: k.text) }
+                }
+            }
+        } header: { ListHeader("Word file") } footer: {
+            ListFooter(packet?.blind == true ? "They read blind, so your name is not in the file, its name or its properties. If you edit it in Word, clear Author again before you send."
+                       : "The poems come from your notes and go into the file. Pen Pal keeps no copy, so save the file before you close this. Read it through against your note before you send it.")
+        }
+        .quickLookPreview($preview)
+        .onAppear { if demo.hasPrefix("packet"), packet == nil { read() } }
+        .onChange(of: poemIds) { texts = nil; packet = nil; urls = []; Store.clearPackets() }
+    }
+
+    private func read() {
+        reading = true
+        problem = ""
+        let ids = poemIds
+        Task {
+            let found = await store.packetTexts(ids)
+            reading = false
+            guard ids == poemIds else { return }
+            texts = found
+            build()
+            if demo == "packetlook" { preview = urls.first }
+        }
+    }
+
+    private func build() {
+        guard let texts else { return }
+        packet = store.packet(PacketForm(journalId: journalId, poemIds: poemIds, header: header, numbers: numbers, letter: letter), texts: texts)
+        do { urls = try packet.map { $0.files.isEmpty ? [] : try store.writePacket($0) } ?? [] } catch {
+            urls = []
+            problem = "Could not make the file: \(error.localizedDescription)"
+        }
     }
 }

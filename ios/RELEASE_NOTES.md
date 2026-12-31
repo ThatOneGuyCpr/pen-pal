@@ -1,3 +1,11 @@
+Pen Pal for iPhone 1.7.0
+
+New:
+- Make the Word file: when you send poems, Pen Pal lays them out from your Obsidian notes the way that journal asks. Look at it, then save it to Files or share it. Pen Pal keeps no copy.
+- Notes that move in your vault are followed by themselves, and new ones are pointed out on Poems.
+
+Update: download PenPal.ipa and open it in LiveContainer. Your data is in iCloud and isn't touched. Update your PCs to 2.11.0 as well.
+
 Pen Pal for iPhone 1.6.0
 
 New:

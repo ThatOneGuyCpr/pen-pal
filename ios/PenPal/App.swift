@@ -11,6 +11,7 @@ struct PenPalApp: App {
 
     init() {
         Appearance.apply()
+        Store.clearPackets()
         UNUserNotificationCenter.current().delegate = notifications
     }
 

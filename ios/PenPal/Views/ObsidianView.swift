@@ -170,8 +170,10 @@ struct ObsidianView: View {
             }
             let form = NotesForm(vault: store.vault?.name ?? "", folder: m.folder, stages: stages,
                                  links: m.rows.map { .init(poemId: $0.id, path: path($0), lines: lines(path($0))) },
-                                 add: adding.map { .init(path: $0, lines: lines($0), status: addReady ? "ready" : "draft") })
+                                 add: adding.map { .init(path: $0, lines: lines($0), status: addReady ? "ready" : "draft") },
+                                 seen: m.loose.map(\.path))
             let said = store.change("applyNotes", jsonText(form)) ?? ""
+            await store.watchVault(now: true)
             message = said.isEmpty ? "Nothing to change." : said + "."
             changed = [:]
             stages = [:]

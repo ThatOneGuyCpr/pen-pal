@@ -161,4 +161,27 @@ final class BridgeTests15: XCTestCase {
         XCTAssertNotNil(URL(string: p.noteLink))
         XCTAssertEqual(b.json(VaultInfo.self, "vault")?.linked, 2)
     }
+
+    func testThePacketIsAWordFileAndTheVaultIsFollowed() throws {
+        let b = Bridge()
+        XCTAssertNotNil(b.json(Meta.self, "load", BridgeTests.doc))
+        _ = b.raw("applyNotes", jsonText(NotesForm(vault: "V", folder: "Poems", links: [.init(poemId: "p1", path: "Poems/In Progress/Salt.md", lines: 2)], add: [])))
+        XCTAssertEqual(b.json([PacketNote].self, "packetNotes", #"["p1"]"#)?.first?.path, "Poems/In Progress/Salt.md")
+        let k = try XCTUnwrap(b.json(Packet.self, "packet", jsonText(PacketForm(journalId: "pl", poemIds: ["p1"])), jsonText(["p1": "a *secret* line \u{1F30A}\nanother\n"])), b.lastError ?? "")
+        XCTAssertEqual(k.files.count, 1)
+        let data = try XCTUnwrap(Data(base64Encoded: k.files[0].data))
+        XCTAssertEqual(data.prefix(2), Data("PK".utf8))
+        XCTAssertNotNil(data.range(of: Data("<w:i/></w:rPr><w:t xml:space=\"preserve\">secret".utf8)))
+        XCTAssertNotNil(data.range(of: Data("\u{1F30A}".utf8)))
+        XCTAssertFalse(try XCTUnwrap(b.raw("json")).contains("secret"))
+
+        let paths = jsonText(["Poems/Complete/Salt.md", "Poems/Complete/Fresh.md"])
+        let news = try XCTUnwrap(b.json(VaultNews.self, "vaultNews", paths), b.lastError ?? "")
+        XCTAssertEqual(news.moved.map(\.id), ["p1"])
+        XCTAssertEqual(news.fresh.map(\.title), ["Fresh"])
+        XCTAssertNotNil(b.raw("followNotes", paths))
+        XCTAssertEqual(b.json(PoemDetail.self, "poem", "p1", "2026-11-24")?.obsidian, "Poems/Complete/Salt.md")
+        b.run("notesSeen", jsonText(["Poems/Complete/Fresh.md"]))
+        XCTAssertEqual(b.json(VaultNews.self, "vaultNews", paths), VaultNews(moved: [], fresh: [], lost: []))
+    }
 }

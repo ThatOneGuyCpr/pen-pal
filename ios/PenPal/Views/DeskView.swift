@@ -7,6 +7,7 @@ struct DeskView: View {
     @State private var batch: BatchTarget?
     @State private var withdraw: WithdrawTarget?
     @State private var demoLetter = false
+    @State private var demoPacket = false
     @State private var demoEdit = false
 
     var body: some View {
@@ -130,6 +131,7 @@ struct DeskView: View {
         .sheet(item: $batch) { b in BatchSheet(rows: b.rows) }
         .sheet(item: $withdraw) { t in WithdrawSheet(target: t) }
         .sheet(isPresented: $demoLetter) { Form { SendHelpSections(journalId: "pl", poemIds: ["p1", "p2"]) } }  // the build's screenshot of the checklist
+        .sheet(isPresented: $demoPacket) { Form { PacketSection(journalId: "pl", poemIds: ["p1"], letter: "", demo: store.demoScreen) } }
         .sheet(isPresented: $demoEdit) { if let j = store.journal("pl") { JournalEditView(form: j.form) } }
         .onAppear {
             if store.demoScreen == "journaledit" { demoEdit = true }
@@ -137,6 +139,7 @@ struct DeskView: View {
             if store.demoScreen == "batch", let f = store.batchForm {
                 batch = BatchTarget(rows: f.journals.prefix(2).map { BatchRow(key: $0.key, name: $0.name, fee: $0.fee, poemIds: f.poems.prefix(1).map(\.id)) })
             }
+            if store.demoScreen.hasPrefix("packet") { demoPacket = true }
             if store.demoScreen == "letter" { demoLetter = true }
             if store.demoScreen == "withdraw", let w = store.withdrawals().first { withdraw = WithdrawTarget(key: w.key) }
         }

@@ -550,3 +550,20 @@ test('2.10 on the phone: finished and in-progress folders, tried before they are
   assert.deepEqual(d.settings.poemFolders, { 'Poetry/Sunday': 'draft' });
   assert.deepEqual([d.poems.find((p) => p.id === p0.id).status, d.poems.find((p) => p.title === 'Brand New').status], ['draft', 'draft']);
 });
+
+test('2.11 on the phone: the Word file and the vault check', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const p0 = JSON.parse(PP.json()).poems[0];
+  PP.applyNotes(JSON.stringify({ vault: 'V', folder: 'Poems', links: [{ poemId: p0.id, path: 'Poems/A.md' }], add: [], seen: ['Poems/Skip.md'] }));
+  assert.deepEqual(J(PP.packetNotes(JSON.stringify([p0.id, 'nope']))), [{ id: p0.id, path: 'Poems/A.md' }]);
+  const k = J(PP.packet(JSON.stringify({ journalId: 'pl', poemIds: [p0.id], numbers: false }), JSON.stringify({ [p0.id]: 'secret line\n' })));
+  assert.equal(k.files.length, 1);
+  assert.equal(Buffer.from(k.files[0].data, 'base64').subarray(0, 2).toString(), 'PK');
+  assert.deepEqual([k.numbers, k.warn.filter((w) => /not in the file/.test(w))], [false, []]);
+  assert.equal(J(PP.packet(JSON.stringify({ journalId: 'pl', poemIds: [p0.id] }), '{}')).files.length, 0);
+  assert.ok(!PP.json().includes('secret'));
+  assert.equal(J(PP.packet(JSON.stringify({ journalId: 'gone', poemIds: [] }), '{}')), null);
+  const paths = JSON.stringify(['Poems/A.md', 'Poems/Skip.md', 'Poems/New.md']);
+  assert.deepEqual(J(PP.vaultNews(paths)).fresh.map((n) => n.title), ['New']);
+});

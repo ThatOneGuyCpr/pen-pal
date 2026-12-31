@@ -22,6 +22,7 @@ Usage:
                                 title bar controls and a close during a save, write FILE, exit
 """
 import argparse
+import base64
 import datetime
 import faulthandler
 import json
@@ -142,6 +143,7 @@ class Api:
         self._window = None
         self._saved_bounds = None  # where the window was before "maximize"
         self._busy = False  # the page has an edit that is not saved yet
+        self._packet = []  # the Word files saved last, for open_packet
 
     def set_busy(self, busy):
         """The page reports whether it has unsaved edits, so closing never has to ask it (see closing_handler)."""
@@ -234,6 +236,58 @@ class Api:
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(str(text))
         return path
+
+    def save_packet(self, files):
+        """Save the Word files of a packet where you choose: a Save dialog for one, a folder for several.
+        files: [{"name": "Richey_Poems.docx", "data": base64}]. Returns the paths, [] if cancelled."""
+        import webview  # noqa: PLC0415
+
+        ready = []
+        for f in files if isinstance(files, list) else []:
+            name = os.path.basename(str(f.get("name") or "")).replace("\\", "")
+            body = base64.b64decode(str(f.get("data") or ""), validate=True)
+            if not name.lower().endswith(".docx") or not body.startswith(b"PK"):
+                raise ValueError("That is not a Word file.")
+            ready.append((name, body))
+        if not ready:
+            return []
+        fd = getattr(webview, "FileDialog", None)
+        if len(ready) == 1:
+            result = self._window.create_file_dialog(fd.SAVE if fd else 30, save_filename=ready[0][0], file_types=("Word document (*.docx)",))
+        else:
+            result = self._window.create_file_dialog(fd.FOLDER if fd else 20)
+        if not result:
+            return []
+        at = result if isinstance(result, str) else result[0]
+        if len(ready) == 1:
+            paths = [at if at.lower().endswith(".docx") else at + ".docx"]
+        else:
+            paths = []
+            for name, _ in ready:  # never over a file that is already there
+                stem, n, path = name[:-5], 2, os.path.join(at, name)
+                while os.path.exists(path) or path in paths:
+                    path, n = os.path.join(at, "%s (%d).docx" % (stem, n)), n + 1
+                paths.append(path)
+        for path, (_, body) in zip(paths, ready):
+            with open(path, "wb") as out:
+                out.write(body)
+        self._packet = paths
+        return paths
+
+    def open_packet(self):
+        """Open what save_packet just saved: the file, or the folder for several. Returns '' or what went wrong."""
+        if not self._packet:
+            return "Save the file first."
+        path = self._packet[0] if len(self._packet) == 1 else os.path.dirname(self._packet[0])
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(path)  # noqa: S606
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # noqa: S603, S607
+        except OSError as e:
+            LOG.warning("could not open the packet: %s", e.__class__.__name__)
+            return "Windows could not open it. It is saved at " + path + "."
+        return ""
 
     def pick_folder(self, start=""):
         """Native folder picker. Returns the folder, or '' if cancelled."""

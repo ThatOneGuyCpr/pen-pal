@@ -781,6 +781,8 @@ struct NotesForm: Encodable {
     var stages: [String: String] = [:]
     var links: [Link]
     var add: [New]
+    /// Notes shown and not added, so they are not brought up as new.
+    var seen: [String] = []
 }
 
 /// What opening a note to count it gave: its lines, or what went wrong.
@@ -790,3 +792,41 @@ enum NoteCount: Equatable {
 }
 
 struct ObsidianRoute: Hashable {}
+
+// MARK: - 1.7: the Word file for a submission, and following the vault
+
+struct PacketForm: Encodable {
+    var journalId: String
+    var poemIds: [String]
+    var header: Bool?
+    var numbers: Bool?
+    var letter: String?
+}
+
+struct PacketFile: Decodable, Identifiable {
+    var name: String
+    var data: String
+    var id: String { name }
+}
+
+struct Packet: Decodable {
+    var files: [PacketFile]
+    var pages: Int
+    var blind: Bool
+    var header: Bool
+    var numbers: Bool
+    /// The poems as plain text, only for journals that want them in the email itself.
+    var text: String
+    var line: String
+    var warn: [String]
+}
+
+struct PacketNote: Decodable { var id: String; var path: String }
+
+struct VaultNews: Decodable, Equatable {
+    struct Moved: Decodable, Equatable { var id: String }
+    struct Note: Decodable, Equatable { var path: String; var title: String }
+    var moved: [Moved]
+    var fresh: [Note]
+    var lost: [Note]
+}

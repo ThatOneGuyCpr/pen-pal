@@ -204,6 +204,15 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return true;
   }
+  function saveBytes(name, bytes) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   function openDialog(html, onSubmit, onOpen) {
     const dlg = $('#dlg');
     if (dlg.open) dlg.close();
@@ -509,7 +518,7 @@
         .map((o) => '<option value="' + o[0] + '"' + (ui.poemFilter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
       '<input id="poemQuery" type="search" placeholder="Search titles" aria-label="Search titles" value="' + esc(ui.poemQuery) + '" style="width:12rem">' +
       '<button data-act="obsidian">' + (data.poems.some((p) => p.obsidian) ? 'Obsidian' : 'Link to Obsidian') + '</button><button data-act="bulk-poems">Add several</button><button class="primary" data-act="add-poem">Add poem</button></div>' +
-      '<p class="hint">Titles and notes only. Keep the poems themselves wherever you already store them.</p>' + groupsCard();
+      '<p class="hint">Titles and notes only. Keep the poems themselves wherever you already store them.</p>' + vaultCard() + groupsCard();
     if (!rows.length) {
       return html + '<div class="empty">' + (data.poems.length ? 'No poems match that filter.' : 'No poems yet. Add your titles to get started.') + '</div>';
     }
@@ -1206,6 +1215,8 @@
           data.settings.poemFolders = trial.settings.poemFolders;
           const res = L.applyNotes(data, links, add.map((x) => ({ path: x.path, status, lines: (counts.get(x.path) || {}).lines })));
           L.saveVault(data, { vault: vaultNow.name, folder });
+          L.markNotesSeen(data, m.loose.map((n) => n.path)); // you have seen these, added or not
+          vaultNote = null;
           $('#dlg').close();
           commit('Linked poems to Obsidian');
           const said = [res.linked ? res.linked + ' linked' : '', res.counted ? plural(res.counted, 'line count') + ' updated' : '', res.added ? plural(res.added, 'poem') + ' added' : '', res.moved ? res.moved + ' changed between draft and ready' : ''].filter(Boolean);
@@ -1262,6 +1273,35 @@
         draw();
       }
     );
+  }
+
+  // Looks at the vault when Pen Pal opens and when you come back to it. Names only; no note is opened.
+  let vaultNote = null, vaultLook = 0;
+  async function watchVault(now) {
+    if (!data || !vaultNow.vault || conflict || !data.poems.some((p) => p.obsidian) || (!now && Date.now() - vaultLook < 60000)) return;
+    vaultLook = Date.now();
+    let found;
+    try { found = await listNotes(); } catch (e) { return; } // the vault is away for now; Settings says so
+    if (editing() || conflict) { vaultLook = 0; return; }
+    const paths = found.notes.map((n) => n.path);
+    let news = L.vaultNews(data, paths);
+    if (news.moved.length) {
+      const said = L.followNotes(data, news.moved);
+      commit('Followed notes that moved');
+      if (said) toast(said);
+      news = L.vaultNews(data, paths);
+    }
+    const next = news.fresh.length || news.lost.length ? news : null;
+    if (JSON.stringify(next) !== JSON.stringify(vaultNote)) { vaultNote = next; if (tab === 'poems') render(); }
+  }
+  function vaultCard() {
+    if (!vaultNote || !vaultNow.vault) return '';
+    const f = vaultNote.fresh, l = vaultNote.lost;
+    const some = (list) => list.slice(0, 3).map((x) => q(x.title)).join(', ') + (list.length > 3 ? ' and ' + (list.length - 3) + ' more' : '');
+    return '<section class="card note" id="vaultNews"><div class="cardhead" style="margin:0"><div>' +
+      (f.length ? '<div>' + plural(f.length, 'new note') + ' in your poems folder: ' + esc(some(f)) + '.</div>' : '') +
+      (l.length ? '<div>' + 'Pen Pal cannot find the note for ' + esc(some(l)) + '. It may have been renamed.</div>' : '') +
+      '</div><span class="grow"></span><div class="btnrow"><button class="small primary" data-act="obsidian">' + (f.length ? 'Look' : 'Find it') + '</button><button class="small quiet" data-act="vault-seen">Not now</button></div></div></section>';
   }
 
   // ----- reading-period reminders (Windows notifications; which ones is decided in logic.js)
@@ -1821,6 +1861,68 @@
   function sendHelper(el) {
     const ticked = new Set();
     let jid = null, ids = [], sim = null, why = false, again = null, date = '', own = ''; // own: a letter you changed by hand
+    let pk = null, pkRun = 0; // the packet on screen: { texts, opts, busy, error, saved }. The poems' text lives here until this closes.
+    const packetCard = (j, c) => {
+      const btn = '<button type="button" class="small primary" data-h="packet">' + (pk ? 'Read the notes again' : 'Make the Word file') + '</button>';
+      const head = '<section class="card" id="packetCard"><div class="cardhead"><h3 style="margin:0">Word file</h3><span class="grow"></span>' + (ids.length && vaultNow.vault ? btn : '') + '</div>';
+      if (!vaultNow.vault) return head + '<p class="hint" style="margin:0">Link your Obsidian vault in Settings and Pen Pal can put these poems into a Word file in this journal\'s format.</p></section>';
+      if (!ids.length) return head + '<p class="hint" style="margin:0">Pick the poems, and Pen Pal can put them into a Word file in this journal\'s format.</p></section>';
+      if (!pk) return head + '<p class="hint" style="margin:0">Pen Pal reads the poems from Obsidian and lays them out the way this journal asks. You save the file where you like; the poems are never kept here.</p></section>';
+      if (pk.busy) return head + '<p class="hint" style="margin:0">Reading your notes…</p></section>';
+      const k = pk.packet = L.buildPacket(data, j, c.rules, ids, pk.texts, Object.assign({ letter: own || (el._letter ? el._letter.body : '') }, pk.opts));
+      const st = k.style;
+      return head + (pk.error ? '<p class="hint" style="margin-top:0">' + esc(pk.error) + '</p>' : '') +
+        k.missing.map((m) => '<p class="packetwarn">' + esc('\u201c' + m.title + '\u201d ' + m.why + ', so it is not in the file.') + '</p>').join('') +
+        k.warn.map((w) => '<p class="packetwarn">' + esc(w) + '</p>').join('') +
+        (!k.files.length ? '' :
+          '<p class="sub" style="margin:0 0 8px">' + esc([st.font, st.size + ' pt', st.spacing === '1.5' ? '1.5 spacing' : st.spacing + ' spaced', 'about ' + plural(k.pages, 'page')].join(', ')) + '. ' + esc(k.files.map((f) => f.name).join(', ')) + '</p>' +
+          (st.blind ? '<p class="sub" style="margin:0 0 8px">They read blind, so your name is not in the file, its name or its properties. If you edit it in Word, clear Author again before you send.</p>'
+            : '<label class="check"><input type="checkbox" data-p="header"' + (st.header ? ' checked' : '') + '> Name and email at the top of every page</label>') +
+          '<label class="check"><input type="checkbox" data-p="numbers"' + (st.numbers ? ' checked' : '') + '> Page numbers at the bottom</label>' +
+          '<div class="packetview" tabindex="0" aria-label="The poems as they will appear">' + k.poems.map((p) => '<h4>' + esc(p.title) + '</h4>' + p.body.rows.map((r) => (r.kind === 'gap' ? '<br>' : '<div' + (r.kind === 'head' ? ' class="b"' : '') + '>' + r.runs.map((x) => (x.b ? '<b>' : '') + (x.i ? '<i>' : '') + esc(x.text) + (x.i ? '</i>' : '') + (x.b ? '</b>' : '')).join('') + '</div>')).join('')).join('') + '</div>' +
+          '<p class="sub" style="margin:8px 0">Read it through against your note before you send it.</p>' +
+          '<div class="btnrow"><button type="button" class="small primary" data-h="packet-save">Save ' + (k.files.length > 1 ? k.files.length + ' files' : 'the file') + '</button>' +
+          (k.paste ? '<button type="button" class="small" data-h="packet-copy">Copy the poems</button>' : '') + (pk.saved ? '<button type="button" class="small" data-h="packet-open">Open ' + (k.files.length > 1 ? 'the folder' : 'it') + '</button>' : '') + '</div>') + '</section>';
+    };
+    const readPacket = async () => {
+      const mine = ++pkRun;
+      pk = { texts: {}, opts: pk ? pk.opts : {}, busy: true, error: '' };
+      draw();
+      const linked = ids.map((x) => L.poemById(data, x)).filter((p) => p && p.obsidian), texts = {};
+      let error = '';
+      try {
+        const res = linked.length ? await putJSON('/api/obsidian/read', { paths: linked.map((p) => p.obsidian) }) : { notes: {} };
+        for (const p of linked) { const n = res.notes[p.obsidian]; if (n && !n.error) texts[p.id] = n.text; }
+      } catch (e) { error = e.message; }
+      if (mine !== pkRun || !pk) return;
+      Object.assign(pk, { texts, error, busy: false });
+      draw();
+    };
+    const savePacket = async () => {
+      const k = pk && pk.packet, a = desktopApi();
+      if (!k || !k.files.length) return;
+      const mine = pk;
+      const files = k.files.map((f) => ({ name: f.name, data: L.docxBase64(k, f) }));
+      try {
+        if (a && a.save_packet) {
+          const where = await a.save_packet(files);
+          if (!where.length) return;
+          mine.saved = true;
+          toast(where.length > 1 ? 'Saved ' + where.length + ' files' : 'Saved to ' + where[0]);
+        } else for (const f of k.files) saveBytes(f.name, L.docxBytes(k, f));
+      } catch (e) { toast('Could not save the file: ' + e); }
+      if (pk === mine) draw();
+    };
+    // Nothing of a poem stays behind once the dialog closes.
+    const dlg = $('#dlg');
+    const forget = () => {
+      if (dlg.open && el.isConnected) return; // the close of the dialog before this one
+      dlg.removeEventListener('close', forget);
+      pkRun++;
+      pk = null;
+      el.innerHTML = '';
+    };
+    dlg.addEventListener('close', forget);
     const draw = () => {
       const j = L.journalById(data, jid);
       if (!j) { el.innerHTML = '<section class="card note" style="margin:0"><h3>Pick a journal</h3><p style="margin:0;font-size:14px">Its format checklist and your cover letter show up here.</p></section>'; return; }
@@ -1834,7 +1936,7 @@
       el.innerHTML = '<section class="card"><div class="cardhead"><h3 style="margin:0">Before you send</h3><span class="grow"></span>' + (url ? '<a class="btn small quiet" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Guidelines</a>' : '') + '</div>' +
         asked.map(item).join('') +
         (usual.length ? '<p class="sub" style="margin:10px 0 6px">' + (c.known ? 'They do not mention these, so here is the usual practice:' : 'Pen Pal does not have their format rules yet. This is the usual practice; their guidelines come first.') + '</p>' + usual.map(item).join('') : '') +
-        (noted.length ? '<p class="sub" style="margin:10px 0 0">Open in Obsidian: ' + noted.map((x) => '<button type="button" class="link" data-act="open-note" data-id="' + esc(x.id) + '">' + esc(x.title) + '</button>').join(', ') + '</p>' : '') + '</section>' +
+        (noted.length ? '<p class="sub" style="margin:10px 0 0">Open in Obsidian: ' + noted.map((x) => '<button type="button" class="link" data-act="open-note" data-id="' + esc(x.id) + '">' + esc(x.title) + '</button>').join(', ') + '</p>' : '') + '</section>' + '<div data-packet></div>' +
         '<section class="card" style="margin:0"><div class="cardhead"><h3 style="margin:0">Cover letter</h3><span class="grow"></span>' + (own ? '<button type="button" class="small quiet" data-h="redo">Start over</button>' : '') + '</div>' +
         (letter.missing.length ? '<p class="hint" style="margin-top:0">Add ' + esc(letter.missing.join(', ').replace(/, ([^,]*)$/, ' and $1')) + ' once in <button type="button" class="link" data-h="kit">Submission kit</button> and this fills itself in.</p>' : '') +
         '<label class="check"><input type="checkbox" data-h-sim' + (letter.simultaneous ? ' checked' : '') + '> Say it is a simultaneous submission</label>' +
@@ -1846,9 +1948,11 @@
         '<button type="button" class="small" data-h="titles">Copy titles</button>' + (letter.subject ? '<button type="button" class="small" data-h="subject">Copy subject line</button>' : '') + '</div>' +
         (letter.titleField ? '<p class="sub" style="margin:10px 0 0">If the form asks for a title: ' + esc(letter.titleField) + '</p>' : '') + '</section>';
       el._letter = letter;
+      $('[data-packet]', el).innerHTML = packetCard(j, c);
     };
     el.addEventListener('change', (ev) => {
-      if (ev.target.dataset.tick) { ev.stopPropagation(); if (ev.target.checked) ticked.add(ev.target.dataset.tick); else ticked.delete(ev.target.dataset.tick); }
+      if (ev.target.dataset.p) { ev.stopPropagation(); pk.opts = Object.assign({}, pk.opts, { [ev.target.dataset.p]: ev.target.checked }); draw(); }
+      else if (ev.target.dataset.tick) { ev.stopPropagation(); if (ev.target.checked) ticked.add(ev.target.dataset.tick); else ticked.delete(ev.target.dataset.tick); }
       else if (ev.target.hasAttribute('data-h-sim')) { ev.stopPropagation(); sim = ev.target.checked; own = ''; draw(); }
       else if (ev.target.hasAttribute('data-h-again')) { ev.stopPropagation(); again = ev.target.checked; own = ''; draw(); }
       else if (ev.target.hasAttribute('data-h-why')) { ev.stopPropagation(); why = ev.target.checked; own = ''; draw(); }
@@ -1860,6 +1964,10 @@
       if (!b) return;
       const h = b.dataset.h, l = el._letter;
       if (h === 'letter') copyText($('.letter', el).value);
+      else if (h === 'packet') readPacket();
+      else if (h === 'packet-save') savePacket();
+      else if (h === 'packet-copy') copyText(L.packetText(pk.packet));
+      else if (h === 'packet-open') desktopApi().open_packet().then((m) => { if (m) toast(m); });
       else if (h === 'bio') copyText(l.bio.text);
       else if (h === 'titles') copyText(l.titleField);
       else if (h === 'subject') copyText(l.subject);
@@ -1870,6 +1978,7 @@
       if (j === jid && p.join() === ids.join() && d === date && el.innerHTML) return;
       date = d;
       if (j !== jid) { ticked.clear(); own = ''; sim = null; why = false; again = null; } else if (p.join() !== ids.join()) own = '';
+      if (j !== jid || p.join() !== ids.join()) { pkRun++; pk = null; }
       jid = j; ids = p; draw();
     } };
   }
@@ -2564,6 +2673,7 @@
     'edit-poem': (d) => poemDialog(d.id),
     'open-note': (d) => { const p = L.poemById(data, d.id); if (p) openNote(p); },
     'obsidian': async () => { await loadVault(); if (vaultNow.vault && !vaultNow.error) notesDialog(); else vaultDialog(); },
+    'vault-seen': () => { L.markNotesSeen(data, vaultNote.fresh.concat(vaultNote.lost).map((n) => n.path)); vaultNote = null; commit('Put off new notes'); },
     'obsidian-vault': async () => { await loadVault(); vaultDialog(); },
     'obsidian-off': async () => {
       try { vaultNow = await putJSON('/api/obsidian', { vault: '' }); render(); toast('Disconnected on this PC. Your links and line counts stay.'); } catch (e) { toast(e.message); }
@@ -2940,6 +3050,8 @@
       setInterval(watchFile, 8000);
       window.addEventListener('focus', watchFile);
       document.addEventListener('visibilitychange', watchFile);
+      watchVault(true);
+      window.addEventListener('focus', () => watchVault());
       let day = today();
       setInterval(() => { // left open past midnight: move the dates on
         if (today() === day || editing()) return;

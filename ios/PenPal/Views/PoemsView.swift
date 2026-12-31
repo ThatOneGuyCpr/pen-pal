@@ -9,6 +9,15 @@ struct PoemsView: View {
     var body: some View {
         let poems = store.poems(query)
         List {
+            if query.isEmpty, let n = store.vaultNews {
+                Section {
+                    if !n.fresh.isEmpty { Text("\(n.fresh.count) new note\(n.fresh.count == 1 ? "" : "s") in your poems folder: \(names(n.fresh)).").font(F.sans(15)) }
+                    if !n.lost.isEmpty { Text("Pen Pal cannot find the note for \(names(n.lost)). It may have been renamed.").font(F.sans(15)) }
+                    NavigationLink(value: ObsidianRoute()) { Text(n.fresh.isEmpty ? "Find it" : "Look").foregroundStyle(P.blue) }
+                    Button("Not now") { store.vaultSeen() }
+                }
+                .listRowBackground(P.panel)
+            }
             if query.isEmpty && poems.count > 1 {
                 Section(header: ListHeader("Groups")) {
                     ForEach(store.groups) { g in
@@ -36,6 +45,7 @@ struct PoemsView: View {
         .background(P.bg)
         .searchable(text: $query, prompt: "Search your poems")
         .navigationTitle("Poems")
+        .task { await store.watchVault() }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink(value: ObsidianRoute()) { Image(systemName: "link") }.accessibilityLabel("Poems in Obsidian")
@@ -49,6 +59,10 @@ struct PoemsView: View {
         .navigationDestination(for: ObsidianRoute.self) { _ in ObsidianView() }
         .sheet(isPresented: $adding) { AddPoemsSheet() }
         .sheet(item: $newGroup) { f in GroupEditSheet(form: f) }
+    }
+
+    private func names(_ list: [VaultNews.Note]) -> String {
+        list.prefix(3).map { "\u{201c}\($0.title)\u{201d}" }.joined(separator: ", ") + (list.count > 3 ? " and \(list.count - 3) more" : "")
     }
 
     @ViewBuilder private func part(_ name: String, _ poems: [PoemRow]) -> some View {

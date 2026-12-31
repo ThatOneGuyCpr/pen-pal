@@ -1,3 +1,11 @@
+Pen Pal 2.11.0
+
+New:
+- The Word file, made for you. When you send poems, Make the Word file reads them from your Obsidian notes and lays them out the way that journal asks: font, spacing, one file or several, the file name, your name in the header or nowhere at all if they read blind. It warns you about anything over their limits and shows you the poems first. You save the file where you like; Pen Pal keeps no copy.
+- Pen Pal keeps up with your vault. It checks when it opens and when you come back to it. Move a note to your finished folder and its poem is ready to send. New notes are pointed out on Poems.
+
+Update your iPhone too (Pen Pal for iPhone 1.7.0).
+
 Pen Pal 2.10.0
 
 New:

@@ -38,6 +38,55 @@ class ApiExposure(unittest.TestCase):
         self.assertNotIn("window", dir(api))
 
 
+class Packet(unittest.TestCase):
+    def setUp(self):
+        class Win(FakeWindow):
+            answer = None
+
+            def create_file_dialog(self, kind, **kw):
+                self.asked = (kind, kw)
+                return self.answer
+
+        class Dialog:
+            SAVE, FOLDER = "save", "folder"
+
+        self.dir = tempfile.mkdtemp()
+        self.old = sys.modules.get("webview")
+        sys.modules["webview"] = type("webview", (), {"FileDialog": Dialog})
+        self.api = penpal.Api()
+        self.api._window = Win()
+
+    def tearDown(self):
+        if self.old is None:
+            del sys.modules["webview"]
+        else:
+            sys.modules["webview"] = self.old
+
+    def test_one_file_goes_where_you_choose(self):
+        self.api._window.answer = (os.path.join(self.dir, "Mine"),)
+        out = self.api.save_packet([{"name": "Poet_Poems.docx", "data": "UEsDBA=="}])
+        self.assertEqual(out, [os.path.join(self.dir, "Mine.docx")])
+        with open(out[0], "rb") as f:
+            self.assertEqual(f.read(), b"PK\x03\x04")
+        self.assertEqual(self.api._window.asked[1]["save_filename"], "Poet_Poems.docx")
+        self.api._window.answer = None
+        self.assertEqual(self.api.save_packet([{"name": "a.docx", "data": "UEsDBA=="}]), [], "cancelled")
+
+    def test_several_go_in_a_folder_and_never_over_a_file(self):
+        with open(os.path.join(self.dir, "A.docx"), "w") as f:
+            f.write("keep me")
+        self.api._window.answer = (self.dir,)
+        out = self.api.save_packet([{"name": "../A.docx", "data": "UEsDBA=="}, {"name": "B.docx", "data": "UEsDBA=="}])
+        self.assertEqual([os.path.basename(p) for p in out], ["A (2).docx", "B.docx"])
+        with open(os.path.join(self.dir, "A.docx")) as f:
+            self.assertEqual(f.read(), "keep me")
+
+    def test_only_word_files(self):
+        for bad in ({"name": "x.exe", "data": "UEsDBA=="}, {"name": "x.docx", "data": "TVo="}):
+            self.assertRaises(ValueError, self.api.save_packet, [bad])
+        self.assertEqual(penpal.Api().open_packet(), "Save the file first.")
+
+
 class Closing(unittest.TestCase):
     def setup(self, timeout=5.0):
         api = penpal.Api()

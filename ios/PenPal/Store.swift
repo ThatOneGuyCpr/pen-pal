@@ -232,6 +232,7 @@ final class Store {
         case .ready:
             refresh()
             afterChange()
+            Task { await watchVault() }
         case .problem:
             start()
         default:
@@ -286,6 +287,7 @@ final class Store {
         "logBatch": "Logged several submissions", "savePlan": "Changed the plan", "addPlanned": "Added journals",
         "saveGroup": "Saved a group", "removeGroup": "Deleted a group",
         "setReply": "Recorded an answer", "snoozeWarm": "Put off sending again", "applyNotes": "Linked poems to Obsidian",
+        "followNotes": "Followed notes that moved", "notesSeen": "Put off new notes",
     ]
 
     /// Change the document: catch up with the file first, apply the change in logic.js, then save.
@@ -453,6 +455,63 @@ final class Store {
     func forgetVault() {
         FolderAccess.vault.forget()
         vault = nil
+    }
+
+    // MARK: following the vault: names only, no note is opened
+
+    /// New or lost notes to mention on Poems, or nil.
+    private(set) var vaultNews: VaultNews?
+    private var vaultLook = Date.distantPast
+
+    func watchVault(now: Bool = false) async {
+        guard phase == .ready, vault != nil, (vaultInfo?.linked ?? 0) > 0, now || Date().timeIntervalSince(vaultLook) > 60 else { return }
+        vaultLook = Date()
+        let paths = await listNotes()
+        guard !paths.isEmpty, phase == .ready else { return }
+        let list = jsonText(paths)
+        if bridge.json(VaultNews.self, "vaultNews", list)?.moved.isEmpty == false, let said = change("followNotes", list), !said.isEmpty {
+            banner = said
+        }
+        let news = bridge.json(VaultNews.self, "vaultNews", list)
+        vaultNews = news.flatMap { $0.fresh.isEmpty && $0.lost.isEmpty ? nil : $0 }
+    }
+
+    func vaultSeen() {
+        guard let n = vaultNews else { return }
+        change("notesSeen", jsonText((n.fresh + n.lost).map(\.path)))
+        vaultNews = nil
+    }
+
+    // MARK: the Word file for a submission
+
+    private static let packetFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Packets", isDirectory: true)
+
+    /// The files are only for sharing. They go when the send screen closes, and again at the next start in case it did not.
+    static func clearPackets() { try? FileManager.default.removeItem(at: packetFolder) }
+
+    /// Reads the picked poems' notes. The text goes to whoever asked, and nowhere else.
+    func packetTexts(_ poemIds: [String]) async -> [String: String] {
+        guard let v = vault else { return [:] }
+        var out: [String: String] = [:]
+        for n in bridge.json([PacketNote].self, "packetNotes", jsonText(poemIds)) ?? [] {
+            let path = n.path
+            if let text = await Task.detached(priority: .userInitiated, operation: { try? v.text(of: path) }).value { out[n.id] = text }
+        }
+        return out
+    }
+
+    func packet(_ form: PacketForm, texts: [String: String]) -> Packet? { bridge.json(Packet.self, "packet", jsonText(form), jsonText(texts)) }
+
+    /// Writes the files where the share sheet and the preview can reach them.
+    func writePacket(_ p: Packet) throws -> [URL] {
+        Store.clearPackets()
+        try FileManager.default.createDirectory(at: Store.packetFolder, withIntermediateDirectories: true)
+        return try p.files.map { f in
+            let url = Store.packetFolder.appendingPathComponent((f.name as NSString).lastPathComponent)
+            guard let data = Data(base64Encoded: f.data) else { throw StoreError(message: "The file did not come out right.") }
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            return url
+        }
     }
 
     func listNotes() async -> [String] {

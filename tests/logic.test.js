@@ -253,7 +253,7 @@ test('old data files load unchanged and gain the new empty parts', () => {
   assert.equal(d.journals[0].repeat, 'none');
   assert.deepEqual(d.manuscripts, []);
   assert.deepEqual(d.entries, []);
-  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {} });
+  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {}, seenNotes: [] });
   assert.deepEqual(d.poems[0].rights, { bought: '', issue: '', pubDate: '', exclusiveUntil: '', reprints: 'unknown', revert: '', credit: '' });
   assert.equal(d.journals[0].alwaysOpen, false);
   // normalizing twice changes nothing
@@ -783,7 +783,7 @@ test('a monthly budget applies from its month on, and later changes keep history
   L.setBudget(d, '2026-12', 40);
   assert.equal(L.budgetSummary(d, '2026-12').left, 40); // the planned $25 entry not counted
   assert.deepEqual(L.normalizeSettings({ monthlyBudget: { '2026-13': 5, abc: 3, '2027-02': '40', '2027-01': -5 }, budgetWarnPct: 500 }),
-    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {} });
+    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {}, seenNotes: [] });
 });
 
 test('a yearly budget from Pen Pal 2.1 becomes a monthly one', () => {
@@ -1954,4 +1954,84 @@ test('2.10 the folder a note is in decides ready or draft, except for poems alre
   const r = L.applyNotes(d, m.rows.map((x) => ({ poemId: x.poem.id, path: x.path })), m.loose.map((n) => ({ path: n.path, status: 'ready' })));
   assert.deepEqual([r.moved, r.added], [2, 3]);
   assert.deepEqual(d.poems.map((p) => [p.title, p.status]), [['Alpha', 'ready'], ['Beta', 'draft'], ['Out', 'ready'], ['Same', 'ready'], ['Done One', 'ready'], ['Loose', 'ready'], ['New', 'draft']]);
+});
+
+const PACKET_NOTE = '---\ntags: [poem]\n---\n# Salt & Iron\n#poem\n\n> *for M.*\n\nThe tide came **in** and *out*\n    then a snake_case_word\n\\*as typed\\*, 3 * 4 * 5\n%%cut this%%\n***\n\nlast & <least>\\\n\n---\n\n## Notes\nnot the poem\n';
+const packetData = () => {
+  const d = L.emptyData();
+  L.saveKit(d, { name: 'Ada Poet', email: 'ada@example.com' });
+  d.poems = ['Salt & Iron', 'Porch', 'Unlinked'].map((title, i) => L.normalizePoem({ id: 'p' + i, title, status: 'ready', obsidian: i < 2 ? 'P/' + title + '.md' : '' }));
+  return d;
+};
+// Reads back a stored zip: { name: text }
+const unzip = (bytes) => {
+  const b = Buffer.from(bytes), out = {};
+  for (let at = 0; b.readUInt32LE(at) === 0x04034b50;) {
+    const size = b.readUInt32LE(at + 18), n = b.readUInt16LE(at + 26);
+    const body = b.subarray(at + 30 + n, at + 30 + n + size);
+    assert.equal(require('node:zlib').crc32 ? require('node:zlib').crc32(body) : b.readUInt32LE(at + 14), b.readUInt32LE(at + 14));
+    out[b.toString('utf8', at + 30, at + 30 + n)] = body.toString('utf8');
+    at += 30 + n + size;
+  }
+  return out;
+};
+
+test('2.11 a note becomes a poem: marks turn into type, everything else stays as typed', () => {
+  const b = L.poemBody(PACKET_NOTE, 'Salt & Iron');
+  const text = b.rows.map((r) => r.runs.map((x) => x.text).join(''));
+  assert.deepEqual(text, ['for M.', '', 'The tide came in and out', '    then a snake_case_word', '*as typed*, 3 * 4 * 5', '* * *', '', 'last & <least>']);
+  assert.equal(b.lines, L.countLines(PACKET_NOTE, 'Salt & Iron').lines);
+  assert.deepEqual(b.rows[2].runs.map((x) => [x.text, x.b, x.i]), [['The tide came ', false, false], ['in', true, false], [' and ', false, false], ['out', false, true]]);
+  const plain = (t) => L.inlineRuns(t).map((x) => x.text).join('');
+  for (const t of ['a * b', '**', '* one', 'f*ck', 'snake_case_', '5 < 6', 'wait... __']) assert.equal(plain(t), t, t);
+  assert.deepEqual(L.inlineRuns('***both*** **a *b* c**').map((x) => [x.text, x.b, x.i]), [['both', true, true], [' ', false, false], ['a ', true, false], ['b', true, true], [' c', true, false]]);
+  assert.equal(plain('see [[Porch|the porch]] and [this](https://x.example)'), 'see the porch and this');
+  assert.deepEqual(L.poemBody('one\n\n\n\ntwo\n\n## II\n\nthree', 'x').rows.map((r) => r.kind), ['line', 'gap', 'line', 'gap', 'head', 'gap', 'line']);
+});
+
+test('2.11 a packet follows the journal: files, names, type, limits', () => {
+  const d = packetData();
+  const texts = { p0: PACKET_NOTE, p1: 'one\ntwo\n' };
+  const one = L.buildPacket(d, {}, {}, ['p0', 'p1', 'p2'], texts);
+  assert.deepEqual(one.files.map((f) => f.name), ['Poet_Poems.docx']);
+  assert.deepEqual(one.style, { font: 'Times New Roman', size: 12, spacing: 'single', blind: false, header: true, numbers: true, letter: false });
+  assert.deepEqual(one.missing.map((m) => [m.title, m.why]), [['Unlinked', 'has no note linked yet']]);
+  const blind = L.buildPacket(d, {}, { blind: 'yes', size: '11 or 12', spacing: 'double', maxLines: 1, types: ['pdf'], files: 'each' }, ['p0', 'p1'], texts, { header: true });
+  assert.deepEqual(blind.files.map((f) => f.name), ['SaltIron.docx', 'Porch.docx']);
+  assert.equal(blind.style.header, false, 'a name never goes on a blind file, whatever is ticked');
+  assert.ok(blind.warn.some((w) => /Porch.*2 lines, and they take 1/.test(w)) && blind.warn.some((w) => /take \.pdf/.test(w)));
+  assert.deepEqual(L.buildPacket(d, {}, {}, ['p1'], { p1: '\n#tag\n' }).files, [], 'nothing to put in it, no file');
+  assert.match(L.packetText(one), /^Salt & Iron\n\nfor M\.\n\nThe tide came in/);
+});
+
+test('2.11 the Word file is sound, and a blind one has no name anywhere', () => {
+  const d = packetData(), texts = { p0: PACKET_NOTE, p1: 'one\ntwo\n' };
+  const k = L.buildPacket(d, {}, {}, ['p0', 'p1'], texts);
+  const z = unzip(L.docxBytes(k, k.files[0])), doc = z['word/document.xml'];
+  assert.ok(doc.includes('last &amp; &lt;least&gt;') && doc.includes('<w:t xml:space="preserve">    then a snake_case_word</w:t>'));
+  assert.equal(doc.split('<w:pageBreakBefore/>').length, 2, 'the second poem starts a new page');
+  assert.ok(z['word/header1.xml'].includes('Ada Poet') && z['docProps/core.xml'].includes('Ada Poet') && z['word/footer1.xml'].includes('PAGE'));
+  for (const s of ['cut this', 'not the poem', 'tags']) assert.ok(!doc.includes(s), s);
+  const b = L.buildPacket(d, {}, { blind: 'yes' }, ['p0', 'p1'], texts, { numbers: false });
+  const all = JSON.stringify(unzip(L.docxBytes(b, b.files[0]))) + b.files[0].name;
+  assert.ok(!/Ada|Poet_|ada@/.test(all) && !all.includes('footer1'));
+  assert.deepEqual(Buffer.from(L.docxBase64(k, k.files[0]), 'base64'), Buffer.from(L.docxBytes(k, k.files[0])));
+  assert.ok(!JSON.stringify(d).includes('tide'), 'and none of it is in your data');
+});
+
+test('2.11 the vault is followed: moved notes, new ones, lost ones', () => {
+  const d = L.emptyData();
+  d.poems = [['a', 'Alpha', 'draft', 'Poetry/In Progress/Alpha.md'], ['b', 'Beta', 'ready', 'Poetry/In Progress/Beta.md'], ['c', 'Gone', 'ready', 'Poetry/Complete/Gone.md'], ['e', 'Shelf', 'draft', 'Poetry/Complete/Shelf.md'], ['f', 'No note', 'ready', '']]
+    .map(([id, title, status, obsidian]) => L.normalizePoem({ id, title, status, obsidian }));
+  L.saveVault(d, { vault: 'V', folder: 'Poetry' });
+  const paths = ['Poetry/Complete/Alpha.md', 'Poetry/In Progress/Beta.md', 'Poetry/Complete/2025/Shelf.md', 'Poetry/In Progress/New.md', 'Work/Plan.md'];
+  const n = L.vaultNews(d, paths);
+  assert.deepEqual(n.moved.map((x) => [x.id, x.status]), [['a', 'ready'], ['e', '']], 'only a move between the two folders changes a status');
+  assert.deepEqual([n.fresh.map((x) => x.title), n.lost.map((x) => x.title)], [['New'], ['Gone']]);
+  assert.match(L.followNotes(d, n.moved), /^\u201cAlpha\u201d moved to your finished folder, now ready to send\.$/);
+  assert.deepEqual(d.poems.slice(0, 4).map((p) => p.status), ['ready', 'ready', 'ready', 'draft'], 'Beta, set to ready by hand, is left alone');
+  assert.deepEqual(L.vaultNews(d, paths).moved, []);
+  L.markNotesSeen(d, ['Poetry/In Progress/New.md', 'Poetry/Complete/Gone.md']);
+  assert.deepEqual(L.vaultNews(L.normalize(JSON.parse(JSON.stringify(d))), paths), { moved: [], fresh: [], lost: [] }, 'and stays put off');
+  assert.deepEqual(L.vaultNews(d, []), { moved: [], fresh: [], lost: [] }, 'an empty listing means the vault is away, not that every note is gone');
 });

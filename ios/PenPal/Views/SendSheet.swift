@@ -117,6 +117,7 @@ struct SendSheet: View {
                 if !error.isEmpty { Section { Text(error).foregroundStyle(P.red) } }
             }
         }
+        .onDisappear { Store.clearPackets() }
         .onAppear {
             if !feeLoaded, let f { fee = f.fee == "0" ? "" : f.fee; feeLoaded = true }
         }
