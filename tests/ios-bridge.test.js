@@ -532,3 +532,21 @@ test('2.9 on the phone: Obsidian notes matched, counted and linked, with none of
   PP.savePoem(JSON.stringify({ id: row.id, title: titles[0], status: 'ready', notes: '', obsidian: '' }));
   assert.equal(J(PP.poem(row.id, TODAY)).obsidian, '');
 });
+
+test('2.10 on the phone: finished and in-progress folders, tried before they are saved', () => {
+  const PP = bridge();
+  PP.load(JSON.stringify(DOC));
+  const p0 = JSON.parse(PP.json()).poems.find((p) => J(PP.poem(p.id, TODAY)).state === 'ready');
+  const paths = JSON.stringify(['Poetry/Sunday/' + p0.title + '.md', 'Poetry/In Progress/Brand New.md']);
+  let m = J(PP.noteModel(paths, null));
+  assert.deepEqual(m.stages.map((f) => [f.name, f.count, f.stage]), [['In Progress', 1, 'draft'], ['Sunday', 1, 'none']]);
+  assert.deepEqual(m.loose.map((n) => n.stage), ['draft']);
+  assert.equal(m.rows.find((r) => r.id === p0.id).change, '');
+  m = J(PP.noteModel(paths, 'Poetry', JSON.stringify({ 'Poetry/Sunday': 'draft' })));
+  assert.equal(m.rows.find((r) => r.id === p0.id).change, 'Will be marked draft.');
+  assert.deepEqual(JSON.parse(PP.json()).settings.poemFolders, {}, 'nothing saved yet');
+  assert.match(PP.applyNotes(JSON.stringify({ vault: 'V', folder: 'Poetry', stages: { 'Poetry/Sunday': 'draft' }, links: [{ poemId: p0.id, path: 'Poetry/Sunday/' + p0.title + '.md' }], add: [{ path: 'Poetry/In Progress/Brand New.md', status: 'ready' }] })), /1 linked, 1 poem added, 1 changed between draft and ready/);
+  const d = JSON.parse(PP.json());
+  assert.deepEqual(d.settings.poemFolders, { 'Poetry/Sunday': 'draft' });
+  assert.deepEqual([d.poems.find((p) => p.id === p0.id).status, d.poems.find((p) => p.title === 'Brand New').status], ['draft', 'draft']);
+});

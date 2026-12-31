@@ -451,3 +451,6 @@ textarea.letter { font: 400 14px/1.55 var(--sans); margin-bottom: 10px; }
 .grouprow .btnrow { flex: none; }
 .grouppick { align-items: center; margin: 0 0 10px; }
 .folderrow > .sub { align-self: center; }
+
+.partrow th { padding-top: 22px; text-align: left; font-size: 14px; text-transform: none; letter-spacing: 0; }
+.stagefolders { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 14px; margin: 0 0 6px; }

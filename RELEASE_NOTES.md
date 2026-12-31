@@ -1,3 +1,12 @@
+Pen Pal 2.10.0
+
+New:
+- Finished and in-progress folders in Obsidian. If your poems folder has one folder for finished poems and one for poems you're still working on, Pen Pal reads which is which by name (you can change it under Match my poems) and marks each poem ready or draft to match. Move a note to the finished folder, match again, and its poem is ready. Poems that are out or published are left alone.
+- Poems lists the ones you're still working on in their own section.
+- The directory has 273 journals: 31 new ones, and blanks filled in for about 110 of the others.
+
+Update your iPhone too (Pen Pal for iPhone 1.6.0).
+
 Pen Pal 2.9.0
 
 New:

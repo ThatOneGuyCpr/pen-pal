@@ -1,3 +1,11 @@
+Pen Pal for iPhone 1.6.0
+
+New:
+- Poems in Obsidian understands folders: say which holds finished poems and which holds ones you're still working on, and Pen Pal marks them ready or draft to match.
+- Poems is split into Ready to send, Still working on, and Out and published.
+
+Update: download PenPal.ipa and open it in LiveContainer. Your data is in iCloud and isn't touched. Update your PCs to 2.10.0 as well.
+
 Pen Pal for iPhone 1.5.0
 
 New:

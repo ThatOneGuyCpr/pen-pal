@@ -251,6 +251,7 @@
       kit: normalizeKit(s.kit),
       plan: normalizePlanPrefs(s.plan),
       obsidian: normalizeVault(s.obsidian),
+      poemFolders: normalizePoemFolders(s.poemFolders),
     }, s);
   }
 
@@ -1482,6 +1483,45 @@
     const paths = arr(folders).map((f) => f.path);
     return saved ? (paths.includes(saved) ? saved : '') : paths.find((p) => /(^|\/)(my )?(poems?|poetry)$/i.test(p)) || '';
   }
+  // Finished poems in one subfolder, poems still being worked on in another: the folder says which a poem is.
+  // settings.poemFolders holds what you chose, { "Poetry/In progress": "draft" }; 'none' means the folder says nothing.
+  // Folders you have not set are read by name. It sits beside settings.obsidian because 2.9.0 would drop it from inside.
+  const FOLDER_STAGES = ['ready', 'draft', 'none'];
+  function normalizePoemFolders(v) {
+    const out = {};
+    if (v && typeof v === 'object' && !Array.isArray(v)) for (const k of Object.keys(v).slice(0, 200)) {
+      const f = normalizeVault({ folder: k }).folder;
+      if (f && f !== '__proto__' && FOLDER_STAGES.includes(v[k])) out[f] = v[k];
+    }
+    return out;
+  }
+  const WORKING_NAME = /\b(in ?progress|in the works|working( on)?|wips?|drafts?|drafting|unfinished|incomplete|not (done|finished|ready)|revis\w*|editing|rough|started|ideas?|seeds?|fragments?)\b/;
+  const FINISHED_NAME = /\b(completed?|finished|done|ready|final|finals|polished)\b/;
+  function folderStage(data, folder) {
+    const set = normalizePoemFolders(data.settings && data.settings.poemFolders);
+    for (let up = String(folder || '').split('/').filter(Boolean); up.length; up = up.slice(0, -1)) {
+      const at = up.join('/');
+      if (set[at]) return set[at] === 'none' ? '' : set[at];
+      const name = titleKey(up[up.length - 1]);
+      if (WORKING_NAME.test(name)) return 'draft';
+      if (FINISHED_NAME.test(name)) return 'ready';
+    }
+    return '';
+  }
+  const noteStage = (data, path) => folderStage(data, String(path || '').split('/').slice(0, -1).join('/'));
+  // The folders right inside your poems folder, for choosing what each one means.
+  function stageFolders(data, folders, folder) {
+    if (!folder) return [];
+    const at = folder.toLowerCase() + '/';
+    return arr(folders).filter((f) => f.path.toLowerCase().startsWith(at) && !f.path.slice(at.length).includes('/'))
+      .map((f) => ({ path: f.path, name: f.path.slice(at.length), count: f.count, stage: folderStage(data, f.path) || 'none' }));
+  }
+  // What a poem's note says its status should become, or ''. A poem that is out or published is left alone.
+  function stageChange(data, poem, path) {
+    const stage = path ? noteStage(data, path) : '', now = poemState(data, poem);
+    return stage && (now === 'ready' || now === 'draft') && stage !== now ? stage : '';
+  }
+
   // Which note belongs to which poem, by title. notes: [{ path, title }] from the vault.
   // One match is a link; several are left for you to choose. `loose` are notes in your poems folder with no poem here.
   function matchNotes(data, notes, folder) {
@@ -1492,17 +1532,20 @@
     const used = new Set(data.poems.map((p) => p.obsidian).filter((x) => paths.has(x)));
     const rows = data.poems.map((poem) => {
       const linked = !!poem.obsidian && paths.has(poem.obsidian);
-      const found = linked ? [] : (byKey.get(titleKey(poem.title)) || []).filter((x) => !used.has(x));
+      let found = linked ? [] : (byKey.get(titleKey(poem.title)) || []).filter((x) => !used.has(x));
+      const done = found.length > 1 && data.settings ? found.filter((x) => noteStage(data, x) === 'ready') : [];
+      if (done.length === 1) found = done; // a finished copy beats the working one
       if (found.length === 1) used.add(found[0]);
       return { poem, linked, missing: !!poem.obsidian && !linked, path: linked ? poem.obsidian : found.length === 1 ? found[0] : '', choices: found.length > 1 ? found : [] };
     }).sort((a, b) => a.poem.title.localeCompare(b.poem.title));
     const titles = new Set(data.poems.map((p) => titleKey(p.title)));
     const loose = here.filter((n) => !used.has(n.path) && !titles.has(titleKey(n.title))).sort((a, b) => a.title.localeCompare(b.title));
+    for (const n of loose) n.stage = data.settings ? noteStage(data, n.path) : '';
     return { rows, loose, notes: here };
   }
   // links: [{ poemId, path, lines }]; add: [{ path, lines, status }]. A blank path unlinks. Lines are only filled in when counted.
   function applyNotes(data, links, add) {
-    let linked = 0, counted = 0, added = 0;
+    let linked = 0, counted = 0, added = 0, moved = 0;
     for (const x of arr(links)) {
       const p = poemById(data, x.poemId);
       if (!p) continue;
@@ -1510,16 +1553,18 @@
       if (p.obsidian !== path) { p.obsidian = path; if (path) linked++; }
       const n = small(x.lines);
       if (path && n && n !== p.lines) { p.lines = n; counted++; }
+      const stage = stageChange(data, p, path);
+      if (stage) { p.status = stage; moved++; }
     }
     const have = new Set(data.poems.map((p) => titleKey(p.title)));
     for (const x of arr(add)) {
       const path = vaultPath(x.path), title = noteTitle(path);
       if (!path || have.has(titleKey(title))) continue;
       have.add(titleKey(title));
-      data.poems.push(normalizePoem({ id: uid(), title, status: x.status === 'draft' ? 'draft' : 'ready', obsidian: path, lines: x.lines }));
+      data.poems.push(normalizePoem({ id: uid(), title, status: noteStage(data, path) || (x.status === 'draft' ? 'draft' : 'ready'), obsidian: path, lines: x.lines }));
       added++;
     }
-    return { linked, counted, added };
+    return { linked, counted, added, moved };
   }
 
   // ---------- where can this poem go? ----------
@@ -2601,7 +2646,7 @@
     VIA, SPACINGS, FILE_RULES, LETTER_PLACES, FILE_TYPES, normalizeRules, hasRules, rulesFor, rulesInWords, limitsInWords, dirEntryFor, periodText,
     DEFAULT_LETTER, LETTER_FIELDS, normalizeKit, kitReady, saveKit, pickBio, wordCount, titleList, buildLetter, fileNames, outElsewhere, sendChecklist,
     withdrawals, withdrawNote, markWithdrawn, checkBatch, logBatch, planMonth, planDefaultMonth, normalizePlanPrefs, savePlanPrefs,
-    vaultPath, normalizeVault, saveVault, noteTitle, noteLink, countLines, guessNoteFolder, matchNotes, applyNotes,
+    vaultPath, normalizeVault, saveVault, noteTitle, noteLink, countLines, folderStage, noteStage, stageFolders, stageChange, normalizePoemFolders, guessNoteFolder, matchNotes, applyNotes,
     SEASONS, minPoemsFor, issueSeasons, poemFit, groupById, saveGroup, removeGroup, groupReport,
     checkSubmission, upcomingDeadlines, windowAlerts, openNow, staleSubmissions, stats,
     journalStats, responseBuckets, spend,

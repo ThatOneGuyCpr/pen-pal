@@ -513,13 +513,15 @@
     if (!rows.length) {
       return html + '<div class="empty">' + (data.poems.length ? 'No poems match that filter.' : 'No poems yet. Add your titles to get started.') + '</div>';
     }
-    html += '<table><thead><tr><th>Title</th><th>Status</th><th>Where</th><th>Notes</th><th></th></tr></thead><tbody>' +
-      rows.map(({ p, state }) =>
+    // Poems still being worked on get their own part of the list, under the ones that can go out.
+    const parts = [['', rows.filter((x) => x.state !== 'draft')], ['Still working on', rows.filter((x) => x.state === 'draft')]].filter((x) => x[1].length);
+    html += '<table><thead><tr><th>Title</th><th>Status</th><th>Where</th><th>Notes</th><th></th></tr></thead>' + parts.map(([name, some]) => '<tbody>' +
+      (name ? '<tr class="partrow"><th colspan="5" scope="colgroup">' + name + ' <span class="count">' + some.length + '</span></th></tr>' : '') + some.map(({ p, state }) =>
         '<tr><td><b>' + esc(p.title) + '</b>' + (noteButton(p) ? '<div class="sub">' + noteButton(p) + '</div>' : '') + '</td><td>' + chip(state, POEM_LABEL[state]) + '</td><td>' + poemWhere(p, state) + '</td><td class="sub">' + (poemSize(p) ? '<div>' + esc(poemSize(p)) + '</div>' : '') + esc(p.notes) + '</td><td class="nowrap"><div class="btnrow">' +
         (state === 'published' ? '' : '<button class="small" data-act="new-sub" data-poem="' + esc(p.id) + '">Send out</button>') +
         (state === 'published' ? '' : '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">Where can it go?</button>') +
         '<button class="small" data-act="poem-history" data-id="' + esc(p.id) + '">History</button>' +
-        '<button class="small" data-act="edit-poem" data-id="' + esc(p.id) + '">Edit</button></div></td></tr>').join('') + '</tbody></table>';
+        '<button class="small" data-act="edit-poem" data-id="' + esc(p.id) + '">Edit</button></div></td></tr>').join('') + '</tbody>').join('') + '</table>';
     return html;
   }
 
@@ -1175,6 +1177,9 @@
     try { found = await listNotes(); } catch (e) { toast(e.message); return; }
     if (!found.notes.length) { infoDialog('No notes there', '<p>Pen Pal found no notes in ' + esc(vaultNow.name) + '. Check that it is the vault Obsidian opens.</p>'); return; }
     let folder = L.guessNoteFolder(found.folders, data.settings.obsidian.folder), m, counts = new Map(), run = 0;
+    // Folder choices are tried on a copy, so Cancel leaves everything as it was.
+    const trial = Object.assign({}, data, { settings: Object.assign({}, data.settings) });
+    const STAGE_WORD = { ready: 'Finished', draft: 'Still working on' };
     const lineText = (poem, path) => {
       const c = counts.get(path);
       if (!path) return '';
@@ -1185,7 +1190,7 @@
     openDialog(
       '<h2>Poems in Obsidian</h2><p class="hint" style="margin-top:0">Pen Pal matched these by title. Fix any that are wrong, or clear one to leave it unlinked. Line counts go on the poem, so its length is checked against each journal\'s limits.</p>' +
       '<label>Your poems are in<select name="folder"><option value="">The whole vault (' + plural(found.notes.length, 'note') + ')</option>' + found.folders.map((f) => '<option value="' + esc(f.path) + '"' + (f.path === folder ? ' selected' : '') + '>' + esc(f.path) + ' (' + f.count + ')</option>').join('') + '</select></label>' +
-      '<datalist id="noteList"></datalist><div id="noteRows"></div>' + actionsHtml({ save: 'Save' }),
+      '<div id="noteFolders"></div><datalist id="noteList"></datalist><div id="noteRows"></div>' + actionsHtml({ save: 'Save' }),
       (fd, action, form) => {
         const links = m.rows.map((r) => ({ poemId: r.poem.id, path: r.path, lines: (counts.get(r.path) || {}).lines }));
         const known = new Set(found.notes.map((n) => n.path));
@@ -1198,11 +1203,12 @@
         btn.textContent = 'Reading…';
         countNotes(add.filter((x) => !counts.has(x.path))).then((more) => {
           more.forEach((v, k) => counts.set(k, v));
+          data.settings.poemFolders = trial.settings.poemFolders;
           const res = L.applyNotes(data, links, add.map((x) => ({ path: x.path, status, lines: (counts.get(x.path) || {}).lines })));
           L.saveVault(data, { vault: vaultNow.name, folder });
           $('#dlg').close();
           commit('Linked poems to Obsidian');
-          const said = [res.linked ? res.linked + ' linked' : '', res.counted ? plural(res.counted, 'line count') + ' updated' : '', res.added ? plural(res.added, 'poem') + ' added' : ''].filter(Boolean);
+          const said = [res.linked ? res.linked + ' linked' : '', res.counted ? plural(res.counted, 'line count') + ' updated' : '', res.added ? plural(res.added, 'poem') + ' added' : '', res.moved ? res.moved + ' changed between draft and ready' : ''].filter(Boolean);
           toast(said.length ? said.join(', ') + '.' : 'Nothing to change.');
         }, (e) => { btn.disabled = false; btn.textContent = 'Save'; setErr(form, e.message); });
         return false;
@@ -1210,7 +1216,11 @@
       (form) => {
         $('#dlg').classList.add('wide');
         const box = $('#noteRows', form);
-        const fill = () => m.rows.forEach((r, i) => { const el = $('[data-lines="' + i + '"]', box); if (el) el.textContent = lineText(r.poem, r.path); });
+        const fill = () => m.rows.forEach((r, i) => {
+          const ch = $('[data-change="' + i + '"]', box), to = L.stageChange(trial, r.poem, r.path);
+          if (ch) ch.textContent = to === 'ready' ? 'In a finished folder. Will be marked ready.' : to === 'draft' ? 'Still being worked on. Will be marked draft.' : '';
+          const el = $('[data-lines="' + i + '"]', box); if (el) el.textContent = lineText(r.poem, r.path);
+        });
         const count = async () => {
           const mine = ++run;
           const known = new Set(found.notes.map((n) => n.path));
@@ -1219,21 +1229,30 @@
           try { await countNotes(todo, (part) => { part.forEach((v, k) => counts.set(k, v)); if (mine === run) fill(); }); } catch (e) { setErr(form, e.message); }
         };
         const draw = () => {
-          m = L.matchNotes(data, found.notes, folder);
+          m = L.matchNotes(trial, found.notes, folder);
+          const subs = L.stageFolders(trial, found.folders, folder);
+          $('#noteFolders', form).innerHTML = subs.length ? '<div class="sub" style="margin:0 0 6px">What each folder inside it holds. Pen Pal marks those poems ready to send or draft to match.</div><div class="stagefolders">' + subs.map((f) =>
+            '<label>' + esc(f.name) + ' (' + f.count + ')<select data-stage="' + esc(f.path) + '">' + [['ready', 'Finished poems'], ['draft', 'Poems I am still working on'], ['none', 'Neither, leave them as they are']].map((o) => '<option value="' + o[0] + '"' + (o[0] === f.stage ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>').join('') + '</div>' : '';
           $('#noteList').innerHTML = m.notes.slice(0, 2000).map((n) => '<option value="' + esc(n.path) + '">').join('');
           const loose = folder ? m.loose.slice(0, 200) : [];
           box.innerHTML = (m.rows.length ? '<table><thead><tr><th>Poem</th><th>Note</th><th>Lines</th></tr></thead><tbody>' + m.rows.map((r, i) =>
-            '<tr><td><b>' + esc(r.poem.title) + '</b>' + (r.missing ? '<div class="sub">' + (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') + '</div>' : r.choices.length ? '<div class="sub">' + r.choices.length + ' notes have this title. Pick one.</div>' : '') + '</td>' +
+            '<tr><td><b>' + esc(r.poem.title) + '</b>' + (r.missing ? '<div class="sub">' + (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') + '</div>' : r.choices.length ? '<div class="sub">' + r.choices.length + ' notes have this title. Pick one.</div>' : '') + '<div class="sub" data-change="' + i + '"></div></td>' +
             '<td><input data-note="' + i + '" list="noteList" autocomplete="off" spellcheck="false" aria-label="Note for ' + esc(r.poem.title) + '" placeholder="' + (r.choices.length ? esc(r.choices[0]) : 'No match. Type to find it') + '" value="' + esc(r.path) + '"></td>' +
             '<td class="sub nowrap" data-lines="' + i + '"></td></tr>').join('') + '</tbody></table>' : '<p class="hint">You have no poems in Pen Pal yet. Pick the folder yours are in and tick the ones to add.</p>') +
-            (loose.length ? '<details class="morefilters"' + (m.rows.length ? '' : ' open') + '><summary>Notes that are not in Pen Pal yet <span class="count">' + m.loose.length + '</span></summary><div class="btnrow" style="margin:10px 0"><label class="inline">Add the ticked ones as <select name="addAs"><option value="ready">Ready to send</option><option value="draft">Drafts</option></select></label><button type="button" class="small quiet" id="tickAll">Tick all</button></div>' +
-              loose.map((n) => '<label class="check"><input type="checkbox" name="add" value="' + esc(n.path) + '"> ' + esc(n.title) + '</label>').join('') + '</details>'
+            (loose.length ? '<details class="morefilters"' + (m.rows.length ? '' : ' open') + '><summary>Notes that are not in Pen Pal yet <span class="count">' + m.loose.length + '</span></summary><div class="btnrow" style="margin:10px 0"><label class="inline"' + (loose.some((n) => !n.stage) ? '' : ' hidden') + '>' + (loose.some((n) => n.stage) ? 'Add the others as' : 'Add the ticked ones as') + ' <select name="addAs"><option value="ready">Ready to send</option><option value="draft">Drafts</option></select></label><button type="button" class="small quiet" id="tickAll">Tick all</button></div>' +
+              ['ready', 'draft', ''].map((st) => { const some = loose.filter((n) => n.stage === st); return !some.length ? '' : (loose.some((n) => n.stage) ? '<div class="sub" style="margin:10px 0 4px"><b>' + (STAGE_WORD[st] || 'Other folders') + '</b></div>' : '') +
+                some.map((n) => '<label class="check"><input type="checkbox" name="add" value="' + esc(n.path) + '"> ' + esc(n.title) + '</label>').join(''); }).join('') + '</details>'
               : !folder && found.folders.length ? '<p class="hint">Pick the folder your poems are in to see ones Pen Pal does not have yet.</p>' : '');
           const all = $('#tickAll', box);
           if (all) all.addEventListener('click', () => { const b = box.querySelectorAll('[name=add]'); const on = Array.from(b).some((x) => !x.checked); b.forEach((x) => { x.checked = on; }); all.textContent = on ? 'Untick all' : 'Tick all'; });
           count();
         };
         $('[name=folder]', form).addEventListener('change', (ev) => { folder = ev.target.value; draw(); });
+        $('#noteFolders', form).addEventListener('change', (ev) => {
+          if (!ev.target.dataset.stage) return;
+          trial.settings.poemFolders = Object.assign({}, trial.settings.poemFolders, { [ev.target.dataset.stage]: ev.target.value });
+          draw();
+        });
         box.addEventListener('change', (ev) => {
           if (ev.target.dataset.note === undefined) return;
           m.rows[Number(ev.target.dataset.note)].path = ev.target.value.trim();

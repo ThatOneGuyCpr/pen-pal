@@ -9,6 +9,7 @@ struct ObsidianView: View {
     @State private var paths: [String] = []
     @State private var loading = false
     @State private var folder: String?                 // nil: let the rules guess
+    @State private var stages: [String: String] = [:]  // folder -> what you say it holds, until you save
     @State private var changed: [String: String] = [:] // poem id -> the note you chose instead
     @State private var counts: [String: NoteCount] = [:]
     @State private var adding: [String] = []
@@ -18,7 +19,7 @@ struct ObsidianView: View {
 
     var body: some View {
         let info = store.vaultInfo
-        let model = store.vault == nil || paths.isEmpty ? nil : store.noteModel(paths, folder: folder)
+        let model = store.vault == nil || paths.isEmpty ? nil : store.noteModel(paths, folder: folder, stages: stages)
         Form {
             Section {
                 if let v = store.vault {
@@ -49,6 +50,19 @@ struct ObsidianView: View {
                         ForEach(m.folders) { f in Text("\(f.path) (\(f.count))").tag(f.path) }
                     }
                 }
+                if !m.stages.isEmpty {
+                    Section {
+                        ForEach(m.stages) { f in
+                            Picker("\(f.name) (\(f.count))", selection: Binding(get: { f.stage }, set: { stages[f.path] = $0 })) {
+                                Text("Finished").tag("ready")
+                                Text("Still working on").tag("draft")
+                                Text("Neither").tag("none")
+                            }
+                        }
+                    } header: { ListHeader("What each folder holds") } footer: {
+                        ListFooter("Pen Pal marks those poems ready to send or draft to match. Move a note to your finished folder, save here, and its poem is ready.")
+                    }
+                }
                 if !m.rows.isEmpty {
                     Section {
                         ForEach(m.rows) { r in
@@ -60,11 +74,21 @@ struct ObsidianView: View {
                 }
                 if !m.loose.isEmpty {
                     Section {
-                        Picker("Add them as", selection: $addReady) {
-                            Text("Ready to send").tag(true)
-                            Text("Drafts").tag(false)
+                        if m.loose.contains(where: { $0.stage.isEmpty }) {
+                            Picker(m.loose.contains(where: { !$0.stage.isEmpty }) ? "Add the others as" : "Add them as", selection: $addReady) {
+                                Text("Ready to send").tag(true)
+                                Text("Drafts").tag(false)
+                            }
                         }
-                        PoemToggles(poems: m.loose.prefix(200).map { PoemChoice(id: $0.path, title: $0.title) }, picked: $adding)
+                        ForEach(["ready", "draft", ""], id: \.self) { s in
+                            let some = m.loose.prefix(200).filter { $0.stage == s }
+                            if !some.isEmpty {
+                                if m.loose.contains(where: { !$0.stage.isEmpty }) {
+                                    Text(s == "ready" ? "Finished" : s == "draft" ? "Still working on" : "Other folders").font(F.sans(13.5, .semibold)).foregroundStyle(P.muted)
+                                }
+                                PoemToggles(poems: some.map { PoemChoice(id: $0.path, title: $0.title) }, picked: $adding)
+                            }
+                        }
                     } header: { ListHeader("Not in Pen Pal yet") } footer: { ListFooter("Switch on the ones that are poems. Only their titles are added.") }
                 }
             }
@@ -81,7 +105,7 @@ struct ObsidianView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 message = store.connectVault(url)
-                folder = nil; changed = [:]; counts = [:]; adding = []
+                folder = nil; stages = [:]; changed = [:]; counts = [:]; adding = []
                 Task { await load() }
             }
         }
@@ -100,6 +124,7 @@ struct ObsidianView: View {
                 Text(r.title).font(F.sans(16, .semibold)).foregroundStyle(P.ink)
                 Text(path(r).isEmpty ? "No note" : path(r)).font(F.sans(13)).foregroundStyle(P.muted).multilineTextAlignment(.leading)
                 if !r.note.isEmpty && changed[r.id] == nil { Text(r.note).font(F.sans(13)).foregroundStyle(P.blue) }
+                if !r.change.isEmpty && changed[r.id] == nil { Text(r.change).font(F.sans(13)).foregroundStyle(P.blue) }
             }
             Spacer()
             if !path(r).isEmpty { Text(lineText(r)).font(F.sans(13.5)).foregroundStyle(P.ink2).multilineTextAlignment(.trailing) }
@@ -126,7 +151,7 @@ struct ObsidianView: View {
 
     /// Counts the notes on screen that have not been counted yet, one at a time.
     private func count() async {
-        guard let m = store.noteModel(paths, folder: folder) else { return }
+        guard let m = store.noteModel(paths, folder: folder, stages: stages) else { return }
         for r in m.rows where !path(r).isEmpty && counts[path(r)] == nil {
             counts[path(r)] = await store.countNote(path(r), title: r.title)
         }
@@ -143,12 +168,13 @@ struct ObsidianView: View {
             for p in adding where counts[p] == nil {
                 counts[p] = await store.countNote(p, title: m.loose.first { $0.path == p }?.title ?? "")
             }
-            let form = NotesForm(vault: store.vault?.name ?? "", folder: m.folder,
+            let form = NotesForm(vault: store.vault?.name ?? "", folder: m.folder, stages: stages,
                                  links: m.rows.map { .init(poemId: $0.id, path: path($0), lines: lines(path($0))) },
                                  add: adding.map { .init(path: $0, lines: lines($0), status: addReady ? "ready" : "draft") })
             let said = store.change("applyNotes", jsonText(form)) ?? ""
             message = said.isEmpty ? "Nothing to change." : said + "."
             changed = [:]
+            stages = [:]
             adding = []
             saving = false
         }

@@ -495,9 +495,14 @@ final class Store {
     func replyKinds(_ subId: String) -> [ReplyKind] { bridge.json([ReplyKind].self, "replyKinds", subId, today) ?? [] }
     var vaultInfo: VaultInfo? { _ = version; return bridge.json(VaultInfo.self, "vault") }
     /// Notes next to poems. A nil folder lets the rules guess which one the poems are in.
-    func noteModel(_ paths: [String], folder: String?) -> NoteModel? {
+    func noteModel(_ paths: [String], folder: String?, stages: [String: String] = [:]) -> NoteModel? {
         _ = version
-        return folder.map { bridge.json(NoteModel.self, "noteModel", jsonText(paths), $0) } ?? bridge.json(NoteModel.self, "noteModel", jsonText(paths))
+        let list = jsonText(paths)
+        guard !stages.isEmpty else {
+            return folder.map { bridge.json(NoteModel.self, "noteModel", list, $0) } ?? bridge.json(NoteModel.self, "noteModel", list)
+        }
+        let at = folder ?? bridge.json(NoteModel.self, "noteModel", list)?.folder ?? ""
+        return bridge.json(NoteModel.self, "noteModel", list, at, jsonText(stages))
     }
     func findNote(_ paths: [String], title: String) -> String { bridge.raw("findNote", jsonText(paths), title) ?? "" }
     var groups: [GroupRow] { _ = version; return bridge.json([GroupRow].self, "groups", today) ?? [] }

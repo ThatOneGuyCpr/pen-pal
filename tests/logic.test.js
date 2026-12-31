@@ -253,7 +253,7 @@ test('old data files load unchanged and gain the new empty parts', () => {
   assert.equal(d.journals[0].repeat, 'none');
   assert.deepEqual(d.manuscripts, []);
   assert.deepEqual(d.entries, []);
-  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' } });
+  assert.deepEqual(d.settings, { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: {}, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {} });
   assert.deepEqual(d.poems[0].rights, { bought: '', issue: '', pubDate: '', exclusiveUntil: '', reprints: 'unknown', revert: '', credit: '' });
   assert.equal(d.journals[0].alwaysOpen, false);
   // normalizing twice changes nothing
@@ -783,7 +783,7 @@ test('a monthly budget applies from its month on, and later changes keep history
   L.setBudget(d, '2026-12', 40);
   assert.equal(L.budgetSummary(d, '2026-12').left, 40); // the planned $25 entry not counted
   assert.deepEqual(L.normalizeSettings({ monthlyBudget: { '2026-13': 5, abc: 3, '2027-02': '40', '2027-01': -5 }, budgetWarnPct: 500 }),
-    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' } });
+    { lastBackupDownload: '', backupSnoozedUntil: '', monthlyBudget: { '2027-02': 40 }, budgetWarnPct: 80, countPlanned: true, theme: 'system', followUpDays: 90, deskDays: 60, notifyDays: 3, checkUpdates: true, savedFinds: [], kit: NO_KIT, plan: NO_PLAN, obsidian: { vault: '', folder: '' }, poemFolders: {} });
 });
 
 test('a yearly budget from Pen Pal 2.1 becomes a monthly one', () => {
@@ -1898,7 +1898,7 @@ test('2.9 linking saves places and line counts, and never any of the poem', () =
   d.poems = [{ id: 'a', title: 'Salt Line' }, { id: 'b', title: 'Porch', lines: 9, obsidian: 'Poems/Porch.md' }].map(L.normalizePoem);
   const n = L.countLines(NOTE, 'Salt Line').lines;
   const r = L.applyNotes(d, [{ poemId: 'a', path: 'Poems/Salt Line.md', lines: n }, { poemId: 'b', path: '', lines: 40 }], [{ path: 'Poems/New One.md', lines: 12, status: 'ready' }, { path: 'Poems/salt line.md' }]);
-  assert.deepEqual(r, { linked: 1, counted: 1, added: 1 });
+  assert.deepEqual(r, { linked: 1, counted: 1, added: 1, moved: 0 });
   assert.deepEqual([d.poems[0].obsidian, d.poems[0].lines], ['Poems/Salt Line.md', 4]);
   assert.deepEqual([d.poems[1].obsidian, d.poems[1].lines], ['', 9], 'unlinked; its own count stays');
   assert.deepEqual([d.poems[2].title, d.poems[2].status, d.poems[2].lines], ['New One', 'ready', 12]);
@@ -1924,4 +1924,34 @@ test('2.9 subjects: faith, grief and illness can be filtered, searched and plann
   // Asking for Black-led journals says nothing about liking speculative poems.
   const by = Object.fromEntries(L.planMonth(d, dir, { month: '2026-12', count: 3, focus: ['black'] }, T).picks.map((x) => [x.name, x]));
   assert.match(by['Night Ship'].notes.join(' '), /They want speculative poems/);
+});
+
+test('2.10 folders: one for finished poems, one for poems still being worked on', () => {
+  const d = L.emptyData();
+  const st = (f) => L.folderStage(d, f);
+  assert.deepEqual(['Poetry/Complete', 'Poetry/Completed Poems', 'Poetry/Finished', '1. Done', 'Poetry/Complete/2025'].map(st), Array(5).fill('ready'));
+  assert.deepEqual(['Poetry/In Progress', 'Poetry/In-Progress', 'Poetry/WIP', 'Poetry/Incomplete', 'Poetry/Unfinished', 'Poetry/Not finished', 'Poetry/Still Working On', 'Poetry/Drafts/Old'].map(st), Array(8).fill('draft'));
+  assert.deepEqual(['Poetry', 'Poetry/2024', 'Collected Works', ''].map(st), Array(4).fill(''));
+  // What you choose wins, reaches folders inside it, and "none" means leave them alone.
+  d.settings.poemFolders = L.normalizePoemFolders({ 'Poetry/Sunday': 'draft', 'Poetry/Complete/': 'none', '../x': 'ready', bad: 'maybe' });
+  assert.deepEqual(d.settings.poemFolders, { 'Poetry/Sunday': 'draft', 'Poetry/Complete': 'none', x: 'ready' });
+  assert.deepEqual(['Poetry/Sunday/a', 'Poetry/Complete', 'Poetry/Complete/2025'].map(st), ['draft', '', '']);
+  assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(d))).settings.poemFolders, d.settings.poemFolders);
+});
+
+test('2.10 the folder a note is in decides ready or draft, except for poems already out', () => {
+  const d = L.emptyData();
+  d.poems = [{ id: 'a', title: 'Alpha', status: 'draft' }, { id: 'b', title: 'Beta', status: 'ready' }, { id: 'c', title: 'Out', status: 'ready' }, { id: 'e', title: 'Same', status: 'ready' }].map(L.normalizePoem);
+  d.journals = [L.normalizeJournal({ id: 'j', name: 'J' })];
+  d.submissions = [L.normalizeSubmission({ id: 's', journalId: 'j', poemIds: ['c'], status: 'pending', sentDate: '2026-12-15' })];
+  const paths = ['Poetry/Complete/Alpha.md', 'Poetry/In Progress/Beta.md', 'Poetry/In Progress/Out.md', 'Poetry/Complete/Same.md', 'Poetry/In Progress/Same.md', 'Poetry/In Progress/New.md', 'Poetry/Complete/Done One.md', 'Poetry/Loose.md'];
+  const m = L.matchNotes(d, paths.map((path) => ({ path })), 'Poetry');
+  const row = (id) => m.rows.find((r) => r.poem.id === id);
+  assert.equal(row('e').path, 'Poetry/Complete/Same.md', 'the finished copy is the one that counts');
+  assert.deepEqual(m.rows.map((r) => [r.poem.id, L.stageChange(d, r.poem, r.path)]), [['a', 'ready'], ['b', 'draft'], ['c', ''], ['e', '']]);
+  assert.deepEqual(m.loose.map((n) => [n.title, n.stage]), [['Done One', 'ready'], ['Loose', ''], ['New', 'draft']]);
+  assert.deepEqual(L.stageFolders(d, [{ path: 'Poetry', count: 8 }, { path: 'Poetry/Complete', count: 3 }, { path: 'Poetry/Complete/Old', count: 1 }, { path: 'Poetry/Misc', count: 1 }], 'Poetry').map((f) => [f.name, f.stage]), [['Complete', 'ready'], ['Misc', 'none']]);
+  const r = L.applyNotes(d, m.rows.map((x) => ({ poemId: x.poem.id, path: x.path })), m.loose.map((n) => ({ path: n.path, status: 'ready' })));
+  assert.deepEqual([r.moved, r.added], [2, 3]);
+  assert.deepEqual(d.poems.map((p) => [p.title, p.status]), [['Alpha', 'ready'], ['Beta', 'draft'], ['Out', 'ready'], ['Same', 'ready'], ['Done One', 'ready'], ['Loose', 'ready'], ['New', 'draft']]);
 });

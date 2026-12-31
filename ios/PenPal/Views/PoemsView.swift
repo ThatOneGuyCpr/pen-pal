@@ -28,15 +28,9 @@ struct PoemsView: View {
                 Text(query.isEmpty ? "No poems yet. Add your titles: titles and notes only, never the poems themselves." : "No poems match.")
                     .font(F.sans(14)).foregroundStyle(P.muted).listRowBackground(P.panel)
             }
-            ForEach(poems) { p in
-                NavigationLink(value: PoemRoute(id: p.id)) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(p.title).font(F.sans(16, .semibold))
-                        Text(p.label).font(F.sans(13.5)).foregroundStyle(p.state == "out" ? P.blue : P.muted)
-                    }
-                }
-                .listRowBackground(P.panel)
-            }
+            part("Ready to send", poems.filter { $0.state == "ready" })
+            part("Still working on", poems.filter { $0.state == "draft" })
+            part("Out and published", poems.filter { $0.state != "ready" && $0.state != "draft" })
         }
         .scrollContentBackground(.hidden)
         .background(P.bg)
@@ -55,6 +49,22 @@ struct PoemsView: View {
         .navigationDestination(for: ObsidianRoute.self) { _ in ObsidianView() }
         .sheet(isPresented: $adding) { AddPoemsSheet() }
         .sheet(item: $newGroup) { f in GroupEditSheet(form: f) }
+    }
+
+    @ViewBuilder private func part(_ name: String, _ poems: [PoemRow]) -> some View {
+        if !poems.isEmpty {
+            Section(header: ListHeader(name)) {
+                ForEach(poems) { p in
+                    NavigationLink(value: PoemRoute(id: p.id)) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(p.title).font(F.sans(16, .semibold))
+                            Text(p.label).font(F.sans(13.5)).foregroundStyle(p.state == "out" ? P.blue : P.muted)
+                        }
+                    }
+                    .listRowBackground(P.panel)
+                }
+            }
+        }
     }
 }
 

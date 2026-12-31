@@ -737,6 +737,8 @@ struct NoteFolder: Decodable, Identifiable, Hashable {
 struct NoteRef: Decodable, Identifiable, Hashable {
     var path: String
     var title: String
+    /// "ready" or "draft" when its folder says so, else "".
+    var stage: String
     var id: String { path }
 }
 
@@ -748,12 +750,24 @@ struct NoteRow: Decodable, Identifiable {
     /// The line count the poem has now, 0 for none.
     var had: Int
     var note: String
+    /// What saving will do to its status, or "".
+    var change: String
+}
+
+/// A folder inside your poems folder, and what it holds: "ready", "draft" or "none".
+struct StageFolder: Decodable, Identifiable {
+    var path: String
+    var name: String
+    var count: Int
+    var stage: String
+    var id: String { path }
 }
 
 struct NoteModel: Decodable {
     var folder: String
     var folders: [NoteFolder]
     var total: Int
+    var stages: [StageFolder]
     var rows: [NoteRow]
     var loose: [NoteRef]
     var notes: [NoteRef]
@@ -764,6 +778,7 @@ struct NotesForm: Encodable {
     struct New: Encodable { let path: String; let lines: Int?; let status: String }
     var vault: String
     var folder: String
+    var stages: [String: String] = [:]
     var links: [Link]
     var add: [New]
 }

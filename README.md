@@ -42,7 +42,7 @@ Or put `PenPal.exe` and its `_internal` folder inside the old folder, next to it
 
 ## Finding journals
 
-**Find journals** has a directory of 242 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse, faith, grief and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
+**Find journals** has a directory of 273 poetry journals, each checked by hand against its own guidelines or submission page (each entry shows the date). Blank means not confirmed. Focus tags (Black writers, the South, Florida, narrative, formal verse, faith, grief and so on) appear only where a journal says so itself. Filter by when it's open, fee, pay per poem, reply time, print or online, simultaneous submissions, reprints and focus; sort by closing date, reply time, pay or fee; save searches (they sync with your data). "For a poem" shows only journals that could take that poem. One click adds a journal with its reading windows set to repeat each year.
 
 The directory updates itself: Pen Pal checks GitHub for a newer list once a day, or when you press **Check for new journals**. Your own journals are never changed without asking; when the directory has newer details for one, Find journals shows yours and theirs side by side.
 
@@ -63,6 +63,8 @@ A rejection can be a **form letter**, a **personal note**, or **asked to see mor
 ## Poems in Obsidian
 
 If you keep your poems in Obsidian, go to **Settings**, **Obsidian** and choose your vault. **Match my poems** pairs each poem with the note that has its title, counts its lines, and lists notes in your poems folder that aren't in Pen Pal yet so you can add their titles. After that a poem has an **Open in Obsidian** link, on the poem and while you're sending it.
+
+If your poems folder has folders inside it, such as Complete and In Progress, Pen Pal reads which hold finished poems and marks each poem ready or draft to match; change any it gets wrong at the top of the same screen. Poems that are out or published are left alone.
 
 Pen Pal opens a note only to count its lines. The text is counted and dropped: it isn't saved in your data, in backups or in the log. Nothing in the vault is ever changed. Which note belongs to which poem syncs with your data; each device is told once where its copy of the vault is.
 

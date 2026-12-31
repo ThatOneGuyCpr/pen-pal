@@ -469,17 +469,20 @@
     const v = L.normalizeVault(DOC.settings.obsidian);
     return out({ vault: v.vault, folder: v.folder, linked: DOC.poems.filter((p) => p.obsidian).length, total: DOC.poems.length });
   };
-  PP.noteModel = (pathsJSON, folder) => {
+  // stages: what each folder holds, as chosen on screen and not saved yet. { path: 'ready' | 'draft' | 'none' }
+  PP.noteModel = (pathsJSON, folder, stagesJSON) => {
+    const T = stagesJSON ? Object.assign({}, DOC, { settings: Object.assign({}, DOC.settings, { poemFolders: Object.assign({}, DOC.settings.poemFolders, JSON.parse(stagesJSON)) }) }) : DOC;
     const notes = JSON.parse(pathsJSON).map((path) => ({ path }));
     const counts = new Map();
     for (const n of notes) for (let up = n.path.split('/').slice(0, -1); up.length; up = up.slice(0, -1)) counts.set(up.join('/'), (counts.get(up.join('/')) || 0) + 1);
     const folders = Array.from(counts).map(([path, count]) => ({ path, count })).sort((a, b) => a.path.localeCompare(b.path));
     const f = folder === null || folder === undefined ? L.guessNoteFolder(folders, L.normalizeVault(DOC.settings.obsidian).folder) : folder;
-    const m = L.matchNotes(DOC, notes, f);
-    return out({ folder: f, folders, total: notes.length,
+    const m = L.matchNotes(T, notes, f);
+    return out({ folder: f, folders, total: notes.length, stages: L.stageFolders(T, folders, f),
       rows: m.rows.map((r) => ({ id: r.poem.id, title: r.poem.title, path: r.path, had: r.poem.lines || 0,
-        note: r.missing ? (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') : r.choices.length ? r.choices.length + ' notes have this title. Pick one.' : '' })),
-      loose: f ? m.loose.map((n) => ({ path: n.path, title: n.title })) : [], notes: m.notes.map((n) => ({ path: n.path, title: n.title })) });
+        note: r.missing ? (r.path ? 'Its note moved. Found it here.' : 'Its note is not where it was.') : r.choices.length ? r.choices.length + ' notes have this title. Pick one.' : '',
+        change: ({ ready: 'Will be marked ready.', draft: 'Will be marked draft.' })[L.stageChange(T, r.poem, r.path)] || '' })),
+      loose: f ? m.loose.map((n) => ({ path: n.path, title: n.title, stage: n.stage })) : [], notes: m.notes.map((n) => ({ path: n.path, title: n.title, stage: '' })) });
   };
   PP.countNote = (text, title) => L.countLines(text, title).lines;
   // One poem's note, found by title: '' when there is none or more than one.
@@ -489,9 +492,10 @@
   };
   PP.applyNotes = (json) => {
     const f = JSON.parse(json);
+    if (f.stages) DOC.settings.poemFolders = L.normalizePoemFolders(Object.assign({}, DOC.settings.poemFolders, f.stages));
     const r = L.applyNotes(DOC, f.links, f.add);
     L.saveVault(DOC, { vault: f.vault, folder: f.folder });
-    return [r.linked ? r.linked + ' linked' : '', r.counted ? plural(r.counted, 'line count') + ' updated' : '', r.added ? plural(r.added, 'poem') + ' added' : ''].filter(Boolean).join(', ');
+    return [r.linked ? r.linked + ' linked' : '', r.counted ? plural(r.counted, 'line count') + ' updated' : '', r.added ? plural(r.added, 'poem') + ' added' : '', r.moved ? r.moved + ' changed between draft and ready' : ''].filter(Boolean).join(', ');
   };
 
   // ---------- groups: a few poems sent out together ----------
